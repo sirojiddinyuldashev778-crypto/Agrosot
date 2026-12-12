@@ -1,0 +1,54 @@
+// Brauzer sinovi: npm run dev ishlab turganda. Haqiqiy foydalanuvchi oqimi.
+const { chromium } = require(process.env.PW || 'playwright');
+const assert = require('node:assert/strict');
+const URL = process.env.URL || 'http://localhost:8788';
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
+  const shot = n => p.screenshot({ path: `/tmp/t/${n}.png`, fullPage: true });
+  await p.goto(URL);
+  await p.fill('#aN', 'Sirojiddin'); await p.fill('#aP', '90 123 45 67'); await p.fill('#aW', 'parol123'); await p.fill('#aW2', 'parol123');
+  await p.click('#aB'); await p.waitForSelector('[data-a=tpl]'); await shot('e1');
+  await p.click('[data-a=tpl]'); await p.waitForSelector('[data-sprice]');
+  const prices = [14000, 11000, 8000, 5000, 3000, 9000, 7000, 5000, 3500, 2000];
+  const ins = await p.$$('[data-sprice]');
+  for (let i = 0; i < ins.length; i++) { await ins[i].fill(String(prices[i])); await ins[i].press('Enter'); await p.waitForTimeout(150); }
+  await p.waitForTimeout(500); await shot('e2');
+  await p.click('nav a[data-v=sotuv]'); await p.waitForSelector('[data-kg]');
+  let kgs = await p.$$('[data-kg]'); await kgs[0].fill('120'); await kgs[1].fill('60,5');
+  await p.click('[data-a=price] >> nth=1'); await p.click('[data-step="-1000"]'); await p.click('#shSave');
+  await p.click('[data-a=tab] >> nth=1'); kgs = await p.$$('[data-kg]'); await kgs[0].fill('40');
+  assert.equal(await p.textContent('#cartV'), "2 645 000 so'm");
+  await shot('e3');
+  await p.click('#sellB'); await p.waitForFunction(() => /Saqlandi/.test(document.getElementById('toastT').textContent));
+  // internetsiz sotuv
+  await ctx.setOffline(true);
+  kgs = await p.$$('[data-kg]'); await kgs[1].fill('10'); await p.click('#sellB');
+  await p.waitForFunction(() => /Internet yo'q/.test(document.getElementById('toastT').textContent));
+  assert.match(await p.textContent('#pill'), /1/);
+  await p.reload().catch(() => {}); await p.waitForTimeout(800);   // offline qayta ochish (service worker)
+  await shot('e4');
+  await ctx.setOffline(false); await p.evaluate(() => dispatchEvent(new Event('online')));
+  await p.waitForFunction(() => document.getElementById('pill').hidden, null, { timeout: 20000 });
+  await p.click('nav a[data-v=tarix]'); await p.waitForSelector('.sale');
+  assert.equal((await p.$$('.sale')).length, 2);
+  assert.match(await p.textContent('#hist .total .v'), /2 715 000/);
+  await shot('e5');
+  await p.click('nav a[data-v=hisobot]'); await p.waitForSelector('#rep .total');
+  assert.match(await p.textContent('#rep .total .v'), /2 715 000/);
+  await shot('e6');
+  // sotuvchi
+  await p.click('#gear'); await p.fill('#uN', 'Ali'); await p.fill('#uP', '91 111 22 33'); await p.fill('#uW', 'sotuv12');
+  await p.click('#uF button'); await p.waitForSelector('[data-a=uoff]'); await shot('e7');
+  await p.click('[data-a=logout]'); await p.waitForSelector('#authF');
+  await p.fill('#aP', '911112233'); await p.fill('#aW', 'xato12'); await p.click('#aB');
+  await p.waitForFunction(() => /noto'g'ri/.test(document.getElementById('aE').textContent));
+  await p.fill('#aW', 'sotuv12'); await p.click('#aB'); await p.waitForSelector('[data-kg]');
+  assert.equal((await p.$$('nav a')).length, 2, 'sotuvchida faqat Sotuv va Tarix');
+  await p.goto(URL + '/#hisobot'); await p.waitForTimeout(500); assert.equal(await p.textContent('#ttl'), 'Sotuv');
+  await shot('e8');
+  console.log('errors:', errs); assert.deepEqual(errs, []);
+  await b.close(); console.log('E2E OK');
+})().catch(e => { console.error(e); process.exit(1); });

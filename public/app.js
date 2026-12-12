@@ -1,0 +1,450 @@
+'use strict';
+{
+const MON = ['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentyabr','oktyabr','noyabr','dekabr'];
+const WD = ['yakshanba','dushanba','seshanba','chorshanba','payshanba','juma','shanba'];
+const PAL = ['#D9533B','#3E8E4F','#C9A44C','#8E5BB5','#D97A2B','#2F7FA8','#C2456E'];
+const ERR = {
+  LOGIN_FAILED: "Telefon raqam yoki parol noto'g'ri", LOCKED: "Ko'p marta xato kiritildi. 10 daqiqadan keyin urinib ko'ring",
+  BAD_PHONE: "Telefon raqam noto'g'ri", WEAK_PASSWORD: "Parol kamida 6 belgidan iborat bo'lsin", PHONE_TAKEN: "Bu raqam allaqachon bor",
+  FORBIDDEN: "Bu amal uchun ruxsat yo'q", SERVICE_UNAVAILABLE: "Server javob bermadi. Birozdan keyin urinib ko'ring",
+  BAD_KG: "Kg noto'g'ri", BAD_PRICE: "Narx noto'g'ri", UNKNOWN_SORT: "Sort topilmadi, sahifani yangilang", EMPTY_SALE: "Hech narsa tanlanmagan",
+  NET: "Internet yo'q", ALREADY_SET_UP: "Ilova allaqachon sozlangan. Kirish sahifasini oching"
+};
+const K = { state: 'agrosot.state.v1', queue: 'agrosot.queue.v1', cart: 'agrosot.cart.v1' };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => { const v = Math.round(Number(n) || 0); return (v < 0 ? '-' : '') + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); };
+const fkg = n => { const r = Math.round((Number(n) || 0) * 10) / 10; const i = Math.trunc(r), d = Math.round(Math.abs(r - i) * 10); return fmt(i) + (d ? ',' + d : ''); };
+const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.').replace(/\s/g, '')); return isFinite(n) ? n : 0; };
+const pad = n => String(n).padStart(2, '0');
+const dayOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const parseDay = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, k) => { const d = parseDay(s); d.setDate(d.getDate() + k); return dayOf(d); };
+const longDay = s => { const d = parseDay(s); return d.getDate() + '-' + MON[d.getMonth()] + ', ' + WD[d.getDay()]; };
+const shortDay = s => { const d = parseDay(s); return d.getDate() + '-' + MON[d.getMonth()]; };
+const hm = ts => { const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const today = () => dayOf(new Date());
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = crypto.getRandomValues(new Uint8Array(1))[0] % 16; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+/* ---------- server ---------- */
+class ApiError extends Error { constructor(code, status) { super(code); this.code = code; this.status = status; } }
+async function api(path, body) {
+  let res;
+  try {
+    res = await fetch(path, body === undefined ? { credentials: 'same-origin' } :
+      { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch { throw new ApiError('NET', 0); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && path !== '/api/login') { onSignedOut(); }
+    throw new ApiError(data.error || 'SERVICE_UNAVAILABLE', res.status);
+  }
+  return data;
+}
+const errText = e => ERR[e?.code] || "Xatolik yuz berdi. Qayta urinib ko'ring";
+
+/* ---------- holat ---------- */
+let S = load(K.state, null);          // {me, products, sorts, users, today}
+let queue = load(K.queue, []);        // yuborilmagan sotuvlar
+let cart = load(K.cart, {});
+let view = 'sotuv', curP = null, histDay = today(), per = 'bugun', rFrom = addDays(today(), -6), rTo = today();
+let online = true;
+const isOwner = () => S?.me?.role === 'owner';
+
+function setState(st) { S = st; store(K.state, st); }
+const products = () => (S?.products || []).filter(p => !p.hidden);
+const sortsOf = pid => (S?.sorts || []).filter(s => s.pid === pid && !s.hidden);
+const sortById = id => (S?.sorts || []).find(s => s.id === id);
+const prodById = id => (S?.products || []).find(p => p.id === id);
+const colorOf = (p, s) => {
+  const base = /^#[0-9a-fA-F]{6}$/.test(p?.color || '') ? p.color : PAL[0];
+  const t = Math.min(Math.max(0, (s?.order || 1) - 1) * 0.15, 0.6);
+  const n = parseInt(base.slice(1), 16), f = c => Math.round(c + (235 - c) * t);
+  return 'rgb(' + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].join(',') + ')';
+};
+
+/* ---------- ekranlar ---------- */
+const NAV_ALL = [
+  ['sotuv', 'Sotuv', '<path d="M3 4h2l2.4 11h11l2-8H6.3"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/>'],
+  ['narxlar', 'Narxlar', '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="8" cy="8" r="1.6"/>', true],
+  ['tarix', 'Tarix', '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'],
+  ['hisobot', 'Hisobot', '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>', true]
+];
+const TITLES = { sotuv: 'Sotuv', narxlar: 'Narxlar', tarix: 'Tarix', hisobot: 'Hisobot', sozlama: 'Sozlamalar' };
+
+function renderNav() {
+  const items = NAV_ALL.filter(n => !n[3] || isOwner());
+  $('navIn').innerHTML = items.map(([k, l, ic]) => `<a href="#${k}" data-v="${k}"${k === view ? ' aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>${l}</a>`).join('');
+  $('nav').hidden = false; $('gear').hidden = false;
+}
+
+function paint(html) {
+  const v = $('view'); v.innerHTML = html;
+  v.querySelectorAll('[data-w]').forEach(el => { el.style.width = el.dataset.w + '%'; });
+  v.querySelectorAll('[data-bg]').forEach(el => { el.style.background = el.dataset.bg; });
+}
+
+function render() {
+  if (!S) return;
+  $('ttl').textContent = TITLES[view];
+  $('sub').textContent = longDay(today()) + (S.me ? ' · ' + S.me.name : '');
+  renderNav();
+  if (view === 'sotuv') { paint(vSotuv()); cartBar(); }
+  else if (view === 'narxlar') paint(vNarx());
+  else if (view === 'tarix') { paint(vTarixShell()); loadHistory(); }
+  else if (view === 'hisobot') { paint(vReportShell()); loadReport(); }
+  else if (view === 'sozlama') paint(vSettings());
+  pill();
+}
+
+function pill() {
+  const p = $('pill');
+  if (queue.length) { p.hidden = false; p.textContent = (online ? 'Yuborilmoqda' : "Internet yo'q") + ' · ' + queue.length; }
+  else if (!online) { p.hidden = false; p.textContent = "Internet yo'q"; }
+  else p.hidden = true;
+}
+
+/* Sotuv */
+function vSotuv() {
+  const ps = products();
+  if (!ps.length) return isOwner()
+    ? `<div class="empty"><b>Mahsulot yo'q</b>Pomidor va Bodring (1–5 sort) bilan boshlang yoki o'zingiz qo'shing.<p><button class="btn p w" data-a="tpl">Pomidor va Bodring qo'shish</button></p><a class="link" href="#narxlar">O'zim qo'shaman</a></div>`
+    : `<div class="empty"><b>Mahsulot yo'q</b>Egasi Narxlar bo'limida mahsulot qo'shishi kerak.</div>`;
+  if (!ps.find(p => p.id === curP)) curP = ps[0].id;
+  const tabs = `<div class="tabs" role="group" aria-label="Mahsulot">${ps.map(p => {
+    const n = sortsOf(p.id).filter(s => num(cart[s.id]?.kg) > 0).length;
+    return `<button data-a="tab" data-id="${esc(p.id)}" aria-pressed="${p.id === curP}">${esc(p.name)}${n ? ' · ' + n : ''}</button>`;
+  }).join('')}</div>`;
+  const p = prodById(curP), ss = sortsOf(curP);
+  const rows = ss.length ? ss.map(s => {
+    const c = cart[s.id] || {}, base = Number(s.price) || 0;
+    const price = c.price != null ? c.price : base, ch = c.price != null && c.price !== base;
+    return `<div class="row${num(c.kg) > 0 ? ' on' : ''}"><span class="dot" data-bg="${colorOf(p, s)}"></span>
+      <div class="mid"><div class="nm">${esc(s.name)}</div>
+      <button class="price${ch ? ' ch' : ''}" data-a="price" data-id="${esc(s.id)}" aria-label="${esc(s.name)} narxini o'zgartirish">${ch ? `<s>${fmt(base)}</s> ` : ''}${price ? fmt(price) + " so'm/" + esc(s.unit || 'kg') : 'Narx yozilmagan'}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button></div>
+      <label class="kg"><input data-kg="${esc(s.id)}" value="${esc(c.kg || '')}" inputmode="decimal" placeholder="0" aria-label="${esc(s.name)}, ${esc(s.unit || 'kg')}"><span>${esc(s.unit || 'kg')}</span></label></div>`;
+  }).join('') : `<div class="empty">Sort yo'q.</div>`;
+  return tabs + rows + `<div class="spacer"></div><div class="cart"><div class="in"><div class="t"><div class="l" id="cartL"></div><div class="v" id="cartV"></div></div><button class="sold" data-a="sell" id="sellB">Sotildi</button></div></div>`;
+}
+function cartLines() {
+  const out = [];
+  for (const [sid, c] of Object.entries(cart)) {
+    const s = sortById(sid); if (!s || s.hidden) continue;
+    const kg = num(c.kg); if (kg <= 0) continue;
+    const price = c.price != null ? c.price : Number(s.price) || 0;
+    out.push({ sid, kg, price, base: Number(s.price) || 0, sum: Math.round(kg * price), s });
+  }
+  return out;
+}
+function cartBar() {
+  if (!$('cartV')) return;
+  const L = cartLines(), kg = L.reduce((a, l) => a + l.kg, 0), tot = L.reduce((a, l) => a + l.sum, 0);
+  const noPrice = L.some(l => !l.price), chg = L.filter(l => l.price !== l.base).length;
+  $('cartL').textContent = !L.length ? "Kg yozing" : noPrice ? "Narxi yo'q sort bor" : `${fkg(kg)} kg · ${L.length} ta sort${chg ? ` · ${chg} ta narx o'zgargan` : ''}`;
+  $('cartV').textContent = fmt(tot) + " so'm";
+  $('sellB').disabled = !L.length || noPrice;
+}
+
+async function sell() {
+  const L = cartLines(); if (!L.length || L.some(l => !l.price)) return;
+  const sale = { id: uuid(), client_at: new Date().toISOString(),
+    items: L.map(l => ({ sid: l.sid, kg: Math.round(l.kg * 1000) / 1000, price: l.price })) };
+  const view_ = { ...sale, ts: Date.now(), day: today(), total: L.reduce((a, l) => a + l.sum, 0), kg: L.reduce((a, l) => a + l.kg, 0),
+    items: L.map(l => ({ sid: l.sid, product: prodById(l.s.pid)?.name || '', sort: l.s.name, unit: l.s.unit, kg: l.kg, price: l.price, base: l.base, sum: l.sum })) };
+  $('sellB').disabled = true;
+  try {
+    const r = await api('/api/cmd', { cmd: 'sale_create', body: sale });
+    online = true; cart = {}; store(K.cart, cart); render();
+    toast(`Saqlandi · ${fmt(r.sale.total)} so'm`, 'Bekor qilish', () => cancelSale(sale.id, view_));
+  } catch (e) {
+    if (e.code === 'NET' || e.code === 'SERVICE_UNAVAILABLE') {
+      online = e.code !== 'NET';
+      queue.push({ sale, view: view_ }); store(K.queue, queue);
+      cart = {}; store(K.cart, cart); render();
+      toast(`Internet yo'q: sotuv telefonda turibdi, internet kelganda o'zi yuboriladi`);
+      setTimeout(flush, 15000);
+    } else { toast(errText(e)); cartBar(); }
+  }
+}
+let flushing = false;
+async function flush() {
+  if (flushing || !queue.length) return;
+  flushing = true;
+  while (queue.length) {
+    const q = queue[0];
+    try { await api('/api/cmd', { cmd: 'sale_create', body: q.sale }); online = true; queue.shift(); store(K.queue, queue); }
+    catch (e) {
+      if (e.code === 'NET' || e.code === 'SERVICE_UNAVAILABLE' || e.status === 401) { online = e.code !== 'NET'; setTimeout(flush, 30000); break; }
+      q.failed = errText(e); queue.shift(); store(K.queue, queue);
+      const bad = load('agrosot.rejected.v1', []); bad.push(q); store('agrosot.rejected.v1', bad);
+      toast('Bitta sotuv server tomonidan qabul qilinmadi: ' + q.failed);
+    }
+  }
+  flushing = false; pill();
+  if (view === 'tarix' && !queue.length) loadHistory();
+}
+addEventListener('online', () => { online = true; flush(); pill(); });
+addEventListener('offline', () => { online = false; pill(); });
+
+async function cancelSale(id, restore) {
+  const qi = queue.findIndex(q => q.sale.id === id);
+  if (qi >= 0) { queue.splice(qi, 1); store(K.queue, queue); }
+  else {
+    try { await api('/api/cmd', { cmd: 'sale_cancel', body: { id } }); }
+    catch (e) { toast(e.code === 'NET' ? "Internet yo'q: bekor qilib bo'lmadi" : errText(e)); return; }
+  }
+  if (restore) { restore.items.forEach(i => { cart[i.sid] = { kg: String(i.kg).replace('.', ','), price: i.price !== i.base ? i.price : null }; }); store(K.cart, cart); }
+  render(); toast('Sotuv bekor qilindi. Tarixda iz qoldi');
+}
+
+/* Narxlar (egasi) */
+function vNarx() {
+  if (!isOwner()) return `<div class="empty">Narxlarni faqat egasi o'zgartiradi.</div>`;
+  const ps = products();
+  const body = ps.map(p => `<div class="ph"><span class="dot" data-bg="${colorOf(p, { order: 1 })}"></span><input class="inp" data-pname="${esc(p.id)}" value="${esc(p.name)}" aria-label="Mahsulot nomi">
+    <button class="x" data-a="delp" data-id="${esc(p.id)}" aria-label="${esc(p.name)}ni olib tashlash"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>
+    ${sortsOf(p.id).map(s => `<div class="prow"><span class="dot" data-bg="${colorOf(p, s)}"></span><input class="inp" data-sname="${esc(s.id)}" value="${esc(s.name)}" aria-label="Sort nomi">
+      <label class="pw"><input class="inp n" data-sprice="${esc(s.id)}" value="${s.price ? fmt(s.price) : ''}" placeholder="narx" inputmode="numeric" aria-label="${esc(s.name)} narxi, so'm"></label>
+      <button class="x" data-a="dels" data-id="${esc(s.id)}" aria-label="${esc(s.name)}ni olib tashlash"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`).join('')}
+    <button class="link" data-a="adds" data-id="${esc(p.id)}">+ Sort qo'shish</button>`).join('');
+  return (ps.length ? '' : `<div class="empty"><b>Mahsulot yo'q</b><button class="btn p w" data-a="tpl">Pomidor va Bodring (1–5 sort) qo'shish</button></div>`) + body +
+    `<p class="sec">Yangi mahsulot</p><form id="addP" class="g2"><input class="inp" id="newP" placeholder="Masalan: Qulupnay" aria-label="Yangi mahsulot nomi" maxlength="40" required><button class="btn p">Qo'shish</button></form>
+    <p class="muted small mt">Narx so'm/kg. O'zgartirsangiz keyingi sotuvlarga qo'llanadi, eski sotuvlar o'z narxida qoladi.</p>`;
+}
+async function cmd(c, body, okText) {
+  try { const r = await api('/api/cmd', { cmd: c, body }); await refresh(); if (okText) toast(okText); return r; }
+  catch (e) { toast(e.code === 'NET' ? "Internet yo'q: o'zgarish saqlanmadi" : errText(e)); render(); throw e; }
+}
+
+/* Tarix */
+function vTarixShell() {
+  return `<div class="daybar"><button class="sq" data-a="dprev" aria-label="Oldingi kun"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+  <input class="inp" type="date" id="hDay" value="${histDay}" max="${today()}" aria-label="Kun"><button class="sq" data-a="dnext" aria-label="Keyingi kun"${histDay >= today() ? ' disabled' : ''}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div><div id="hist"><p class="muted center">Yuklanmoqda…</p></div>`;
+}
+function saleHtml(s, pending) {
+  const cx = s.status === 'cancelled';
+  const items = (s.items || []).map(i => `<div class="it"><span>${esc(i.product)} ${esc(i.sort)} · ${fkg(i.kg)} ${esc(i.unit || 'kg')} × <span class="${Number(i.price) !== Number(i.base) ? 'o' : ''}">${fmt(i.price)}</span></span><span>${fmt(i.sum)}</span></div>`).join('');
+  const canCancel = !cx && (pending || isOwner() || (s.user_id === S.me.id && Date.now() - s.ts < 30 * 60000));
+  return `<div class="sale${cx ? ' cx' : ''}"><div class="hd"><b>${hm(s.ts)}</b>${pending ? '<span class="tag o">Yuborilmagan</span>' : ''}${cx ? `<span class="tag r">Bekor qilingan${s.cancelled_by ? ' · ' + esc(s.cancelled_by) : ''}</span>` : ''}${isOwner() && s.user ? `<span class="tag">${esc(s.user)}</span>` : ''}<span class="sum">${fmt(s.total)}</span></div>${items}
+  ${canCancel ? `<button class="link d" data-a="cancel" data-id="${esc(s.id)}">Bekor qilish</button>` : ''}</div>`;
+}
+let histSeq = 0;
+async function loadHistory() {
+  const seq = ++histSeq, day = histDay;
+  const pend = queue.filter(q => q.view.day === day).map(q => q.view);
+  let list = [], err = '';
+  try { list = await api('/api/sales?day=' + day); online = true; } catch (e) { err = e.code === 'NET' ? "Internet yo'q: tarixni ko'rsatib bo'lmadi" : errText(e); if (e.code === 'NET') online = false; }
+  if (seq !== histSeq || view !== 'tarix') return;
+  const ok = list.filter(s => s.status !== 'cancelled').concat(pend);
+  const tot = ok.reduce((a, s) => a + Number(s.total || 0), 0), kg = ok.reduce((a, s) => a + Number(s.kg || 0), 0);
+  $('hist').innerHTML = `<div class="total"><div class="l">${day === today() ? 'Bugun' : longDay(day)} · ${isOwner() ? 'jami tushum' : 'mening sotuvlarim'}</div><div class="v">${fmt(tot)} so'm</div></div>
+    <div class="stats"><span><b>${fkg(kg)}</b>kg</span><span><b>${ok.length}</b>chek</span><span><b>${list.length - list.filter(s => s.status !== 'cancelled').length}</b>bekor</span></div>
+    ${err ? `<p class="err">${esc(err)}</p>` : ''}
+    ${pend.map(s => saleHtml(s, true)).join('')}${list.map(s => saleHtml(s, false)).join('')}
+    ${!list.length && !pend.length && !err ? `<div class="empty">Bu kunda sotuv yo'q</div>` : ''}`;
+  pill();
+}
+
+/* Hisobot */
+function period() {
+  const t = today(), d = parseDay(t);
+  if (per === 'bugun') return [t, t, 'Bugun'];
+  if (per === 'kecha') { const k = addDays(t, -1); return [k, k, 'Kecha']; }
+  if (per === 'hafta') return [addDays(t, -6), t, 'Oxirgi 7 kun'];
+  if (per === 'oy') return [dayOf(new Date(d.getFullYear(), d.getMonth(), 1)), t, MON[d.getMonth()]];
+  if (per === 'yil') return [d.getFullYear() + '-01-01', t, d.getFullYear() + '-yil'];
+  const a = rFrom <= rTo ? rFrom : rTo, b = rFrom <= rTo ? rTo : rFrom;
+  return [a, b, shortDay(a) + ' – ' + shortDay(b)];
+}
+function vReportShell() {
+  if (!isOwner()) return `<div class="empty">Hisobotni faqat egasi ko'radi.</div>`;
+  const chips = [['bugun','Bugun'],['kecha','Kecha'],['hafta','7 kun'],['oy','Oy'],['yil','Yil'],['oraliq','Oraliq']]
+    .map(([k, l]) => `<button data-a="per" data-id="${k}" aria-pressed="${per === k}">${l}</button>`).join('');
+  return `<div class="chips" role="group" aria-label="Davr">${chips}</div>${per === 'oraliq' ? `<div class="range"><input class="inp" type="date" id="rFrom" value="${rFrom}" aria-label="Boshi"><input class="inp" type="date" id="rTo" value="${rTo}" aria-label="Oxiri"></div>` : ''}<div id="rep"><p class="muted center">Yuklanmoqda…</p></div>`;
+}
+let repSeq = 0;
+async function loadReport() {
+  if (!isOwner()) return;
+  const seq = ++repSeq, [from, to, label] = period();
+  let r;
+  try { r = await api(`/api/report?from=${from}&to=${to}`); online = true; }
+  catch (e) { if (seq === repSeq && $('rep')) $('rep').innerHTML = `<p class="err">${esc(e.code === 'NET' ? "Internet yo'q: hisobotni yuklab bo'lmadi" : errText(e))}</p>`; return; }
+  if (seq !== repSeq || view !== 'hisobot') return;
+  const by = {};
+  r.sorts.forEach(x => { (by[x.product] = by[x.product] || { kg: 0, sum: 0, rows: [] }); by[x.product].kg += Number(x.kg); by[x.product].sum += Number(x.sum); by[x.product].rows.push(x); });
+  const prod = Object.entries(by).sort((a, b) => b[1].sum - a[1].sum).map(([pn, P]) => `<p class="sec">${esc(pn)} · ${fmt(P.sum)} so'm · ${fkg(P.kg)} kg</p>` +
+    P.rows.map(x => `<div class="br"><div class="a"><b>${esc(x.sort)}</b><span>${fmt(x.sum)} so'm</span></div><div class="bar"><i data-w="${P.sum ? Math.max(1, x.sum / P.sum * 100).toFixed(1) : 0}"></i></div><div class="s"><span>${fkg(x.kg)} ${esc(x.unit || 'kg')}</span><span>o'rtacha ${fmt(x.kg ? x.sum / x.kg : 0)} so'm</span></div></div>`).join('')).join('');
+  const mx = Math.max(1, ...r.days.map(d => Number(d.sum)));
+  const days = r.days.length > 1 ? `<p class="sec">Kunlar bo'yicha</p>` + r.days.map(d => `<div class="br"><div class="a"><b>${shortDay(d.day)}</b><span>${fmt(d.sum)} so'm</span></div><div class="bar"><i data-w="${Math.max(1, d.sum / mx * 100).toFixed(1)}"></i></div><div class="s"><span>${fkg(d.kg)} kg</span><span>${d.n} chek</span></div></div>`).join('') : '';
+  const lines = [['Davr', label], [], ['Mahsulot', 'Sort', 'Kg', "O'rtacha narx", 'Summa']]
+    .concat(r.sorts.map(x => [x.product, x.sort, String(Math.round(x.kg * 10) / 10).replace('.', ','), Math.round(x.kg ? x.sum / x.kg : 0), Math.round(x.sum)]))
+    .concat([['Jami', '', String(Math.round(r.kg * 10) / 10).replace('.', ','), '', Math.round(r.total)]]);
+  lastReport = lines.map(l => l.join('\t')).join('\n');
+  $('rep').innerHTML = `<div class="total"><div class="l">${esc(label)} · jami tushum</div><div class="v">${fmt(r.total)} so'm</div></div>
+    <div class="stats"><span><b>${fkg(r.kg)}</b>kg</span><span><b>${r.count}</b>chek</span><span><b>${fmt(r.kg ? r.total / r.kg : 0)}</b>o'rtacha so'm/kg</span></div>
+    ${r.count ? prod + days + `<p><button class="btn w" data-a="copy">Excel uchun nusxa olish</button></p>` : `<div class="empty">Bu davrda sotuv yo'q</div>`}`;
+  $('rep').querySelectorAll('[data-w]').forEach(el => { el.style.width = el.dataset.w + '%'; });
+}
+let lastReport = '';
+
+/* Sozlamalar */
+function vSettings() {
+  const users = isOwner() ? (S.users || []) : [];
+  return `<p class="sec">Hisob</p><div class="list"><div class="li"><div class="mid"><b>${esc(S.me.name)}</b><span>+${esc(S.me.phone)} · ${S.me.role === 'owner' ? 'Egasi' : 'Sotuvchi'}</span></div></div></div>
+  <p class="sec">Parolni o'zgartirish</p><form id="pwF"><label class="field"><span>Hozirgi parol</span><input class="inp" type="password" id="pwC" autocomplete="current-password" required></label>
+  <label class="field"><span>Yangi parol (kamida 6 belgi)</span><input class="inp" type="password" id="pwN" autocomplete="new-password" minlength="6" required></label><button class="btn w">Saqlash</button></form>
+  ${isOwner() ? `<p class="sec">Sotuvchilar</p><div class="list">${users.filter(u => u.role !== 'owner').map(u => `<div class="li"><div class="mid"><b>${esc(u.name)}</b><span>+${esc(u.phone)}${u.active ? '' : ' · o\'chirilgan'}</span></div>
+    <button class="link${u.active ? ' d' : ''}" data-a="${u.active ? 'uoff' : 'uon'}" data-id="${esc(u.id)}">${u.active ? "O'chirish" : 'Yoqish'}</button></div>`).join('') || '<p class="muted small">Hali sotuvchi yo\'q. Sotuvchi faqat sotuv yozadi va o\'z sotuvlarini ko\'radi.</p>'}</div>
+    <form id="uF" class="mt"><label class="field"><span>Ismi</span><input class="inp" id="uN" maxlength="60" required></label>
+    <label class="field"><span>Telefon raqami</span><input class="inp" id="uP" inputmode="tel" placeholder="90 123 45 67" required></label>
+    <label class="field"><span>Parol (kamida 6 belgi)</span><input class="inp" id="uW" minlength="6" required></label><button class="btn w">Sotuvchi qo'shish</button></form>` : ''}
+  <p class="sec">Telefonga o'rnatish</p><p class="muted small">Android (Chrome): menyu ⋮ → "Ilovani o'rnatish". iPhone (Safari): Ulashish → "Bosh ekranga qo'shish". Shunda AgroSot oddiy ilova kabi ochiladi.</p>
+  <p class="mt"><button class="btn w d" data-a="logout">Chiqish</button></p>`;
+}
+
+/* Kirish */
+function authScreen(setup) {
+  $('nav').hidden = true; $('gear').hidden = true; $('pill').hidden = true;
+  $('ttl').textContent = 'AgroSot'; $('sub').textContent = setup ? 'Birinchi sozlash' : 'Kirish';
+  $('view').innerHTML = `<form class="auth" id="authF">
+    ${setup ? `<p class="muted">Siz egasi sifatida ro'yxatdan o'tasiz. Keyin sotuvchilarni qo'shasiz.</p><label class="field"><span>Ismingiz</span><input class="inp" id="aN" autocomplete="name" maxlength="60" required></label>` : ''}
+    <label class="field"><span>Telefon raqam</span><input class="inp" id="aP" inputmode="tel" autocomplete="username" placeholder="90 123 45 67" required></label>
+    <label class="field"><span>Parol</span><input class="inp" type="password" id="aW" autocomplete="${setup ? 'new-password' : 'current-password'}" ${setup ? 'minlength="6"' : ''} required></label>
+    ${setup ? `<label class="field"><span>Parolni takrorlang</span><input class="inp" type="password" id="aW2" autocomplete="new-password" required></label>` : ''}
+    <p class="err" id="aE"></p><button class="btn p w" id="aB">${setup ? 'Boshlash' : 'Kirish'}</button></form>`;
+  $('authF').dataset.setup = setup ? '1' : '';
+}
+function onSignedOut() { S = null; localStorage.removeItem(K.state); start(); }
+
+async function refresh() {
+  const st = await api('/api/state'); online = true; setState(st); return st;
+}
+async function start() {
+  try {
+    const st = await api('/api/status');
+    if (st.needs_setup) return authScreen(true);
+    if (!st.signed_in) return authScreen(false);
+    await refresh();
+  } catch (e) {
+    if (e.status === 401) return;            // onSignedOut ko'rsatadi
+    if (!S) { $('view').innerHTML = `<div class="empty"><b>Ulanib bo'lmadi</b>${esc(errText(e))}<p><button class="btn w" data-a="retry">Qayta urinish</button></p></div>`; return; }
+    online = e.code !== 'NET';
+  }
+  route(); flush();
+}
+
+/* ---------- narx oynasi ---------- */
+let edSid = null;
+function openSheet(sid) {
+  const s = sortById(sid); if (!s) return;
+  edSid = sid; const p = prodById(s.pid), c = cart[sid] || {};
+  $('shName').textContent = (p?.name || '') + ', ' + s.name;
+  $('shBase').textContent = 'Asosiy narx: ' + fmt(s.price) + " so'm/" + (s.unit || 'kg');
+  $('shUnit').textContent = "so'm/" + (s.unit || 'kg');
+  $('shInp').value = String(c.price != null ? c.price : (Number(s.price) || ''));
+  $('sheet').hidden = false; sheetLine(); $('shInp').focus(); $('shInp').select();
+}
+function sheetLine() { const kg = num(cart[edSid]?.kg), v = num($('shInp').value); $('shLine').textContent = kg > 0 ? `${fkg(kg)} × ${fmt(v)} = ${fmt(kg * v)} so'm` : ''; }
+function closeSheet() { $('sheet').hidden = true; edSid = null; }
+$('shSteps').innerHTML = [-1000, -500, 500, 1000].map(d => `<button class="btn" data-step="${d}">${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}</button>`).join('');
+$('shSteps').addEventListener('click', e => { const b = e.target.closest('[data-step]'); if (!b) return; $('shInp').value = String(Math.max(0, num($('shInp').value) + Number(b.dataset.step))); sheetLine(); });
+$('shInp').addEventListener('input', e => { e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 9); sheetLine(); });
+$('shInp').addEventListener('keydown', e => { if (e.key === 'Enter') $('shSave').click(); if (e.key === 'Escape') closeSheet(); });
+$('sheetBd').addEventListener('click', closeSheet);
+$('shReset').addEventListener('click', () => { if (cart[edSid]) { cart[edSid].price = null; store(K.cart, cart); } closeSheet(); render(); });
+$('shSave').addEventListener('click', () => {
+  const v = num($('shInp').value), s = sortById(edSid);
+  if (s && v > 0) { cart[edSid] = cart[edSid] || { kg: '' }; cart[edSid].price = v === Number(s.price) ? null : v; store(K.cart, cart); }
+  closeSheet(); render();
+});
+
+/* ---------- xabar ---------- */
+let toastT = 0;
+function toast(text, btn, fn) {
+  $('toastT').textContent = text; $('toast').hidden = false;
+  $('toastB').hidden = !btn; $('toastB').textContent = btn || '';
+  $('toastB').onclick = () => { $('toast').hidden = true; fn && fn(); };
+  clearTimeout(toastT); toastT = setTimeout(() => { $('toast').hidden = true; }, btn ? 8000 : 4000);
+}
+
+/* ---------- hodisalar ---------- */
+const armed = {};
+function arm(btn, key, label) {
+  if (armed[key]) return true;
+  armed[key] = true; const old = btn.innerHTML; btn.classList.add('sure'); btn.textContent = label;
+  setTimeout(() => { armed[key] = false; if (btn.isConnected) { btn.classList.remove('sure'); btn.innerHTML = old; } }, 3000);
+  return false;
+}
+$('gear').addEventListener('click', () => { location.hash = '#sozlama'; });
+$('view').addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id;
+  if (a === 'retry') start();
+  else if (a === 'tpl') cmd('template', {}, 'Qo\'shildi. Endi narxlarni yozing').then(() => { location.hash = '#narxlar'; render(); }).catch(() => {});
+  else if (a === 'tab') { curP = id; render(); }
+  else if (a === 'price') openSheet(id);
+  else if (a === 'sell') sell();
+  else if (a === 'cancel') { if (arm(b, 'c' + id, 'Rostdan bekor qilinsinmi?')) { await cancelSale(id); if (view === 'tarix') loadHistory(); } }
+  else if (a === 'dprev') { histDay = addDays(histDay, -1); render(); }
+  else if (a === 'dnext') { if (histDay < today()) { histDay = addDays(histDay, 1); render(); } }
+  else if (a === 'per') { per = id; render(); }
+  else if (a === 'copy') navigator.clipboard.writeText(lastReport).then(() => toast("Nusxa olindi. Excel'ga qo'ying (Ctrl+V)"), () => toast("Nusxa olib bo'lmadi"));
+  else if (a === 'adds') { const n = sortsOf(id).reduce((m, s) => Math.max(m, s.order || 0), 0) + 1; cmd('sort_save', { pid: id, name: n + '-sort', price: 0 }).then(render).catch(() => {}); }
+  else if (a === 'dels') { if (arm(b, 's' + id, 'Olib tashlash?')) { cmd('sort_save', { id, hidden: true }, 'Sort olib tashlandi. Eski sotuvlarda saqlanadi').then(render).catch(() => {}); delete cart[id]; store(K.cart, cart); } }
+  else if (a === 'delp') { if (arm(b, 'p' + id, 'Olib tashlash?')) cmd('product_save', { id, hidden: true }, 'Mahsulot olib tashlandi').then(render).catch(() => {}); }
+  else if (a === 'uoff' || a === 'uon') { if (a === 'uon' || arm(b, 'u' + id, 'Rostdan?')) cmd('user_save', { id, active: a === 'uon' }, 'Saqlandi').then(render).catch(() => {}); }
+  else if (a === 'logout') { try { await api('/api/logout', {}); } catch {} S = null; localStorage.removeItem(K.state); localStorage.removeItem(K.cart); cart = {}; start(); }
+});
+$('view').addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.kg) {
+    const v = t.value.replace(/[^0-9.,]/g, '').slice(0, 9); if (v !== t.value) t.value = v;
+    const sid = t.dataset.kg; cart[sid] = cart[sid] || { price: null }; cart[sid].kg = v;
+    if (!v && cart[sid].price == null) delete cart[sid];
+    store(K.cart, cart); t.closest('.row').classList.toggle('on', num(v) > 0); cartBar();
+  }
+  if (t.dataset.sprice) { const v = t.value.replace(/[^0-9]/g, '').slice(0, 9); t.value = v ? fmt(Number(v)) : ''; }
+});
+$('view').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.sprice) { const s = sortById(t.dataset.sprice), v = num(t.value.replace(/\s/g, '')); if (s && v !== Number(s.price)) cmd('sort_save', { id: s.id, price: v }, `${s.name}: ${fmt(v)} so'm saqlandi`).catch(() => {}); }
+  if (t.dataset.sname) { const s = sortById(t.dataset.sname), v = t.value.trim(); if (s && v && v !== s.name) cmd('sort_save', { id: s.id, name: v }, 'Saqlandi').catch(() => {}); }
+  if (t.dataset.pname) { const p = prodById(t.dataset.pname), v = t.value.trim(); if (p && v && v !== p.name) cmd('product_save', { id: p.id, name: v }, 'Saqlandi').catch(() => {}); }
+  if (t.id === 'hDay' && t.value) { histDay = t.value > today() ? today() : t.value; render(); }
+  if (t.id === 'rFrom' && t.value) { rFrom = t.value; loadReport(); }
+  if (t.id === 'rTo' && t.value) { rTo = t.value; loadReport(); }
+});
+$('view').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-sprice],[data-sname],[data-pname]')) e.target.blur(); });
+$('view').addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target;
+  if (f.id === 'authF') {
+    const setup = !!f.dataset.setup, err = $('aE'); err.textContent = '';
+    if (setup && $('aW').value !== $('aW2').value) { err.textContent = 'Parollar bir xil emas'; return; }
+    const ab = $('aB'); ab.disabled = true;
+    try {
+      await api(setup ? '/api/setup' : '/api/login', { phone: $('aP').value, password: $('aW').value, name: setup ? $('aN').value : undefined });
+      await refresh(); location.hash = '#sotuv'; route(); flush();
+    } catch (x) { err.textContent = errText(x); }
+    ab.disabled = false;
+  }
+  if (f.id === 'addP') { const name = $('newP').value.trim(); if (!name) return; const n = products().length;
+    cmd('product_save', { name, color: PAL[n % PAL.length] }).then(async r => { await cmd('sort_save', { pid: r.id, name: '1-sort', price: 0 }); curP = r.id; render(); toast(name + " qo'shildi. Narxini yozing"); }).catch(() => {}); }
+  if (f.id === 'pwF') { try { await api('/api/cmd', { cmd: 'password', body: { current: $('pwC').value, next: $('pwN').value } }); toast("Parol o'zgardi"); f.reset(); } catch (x) { toast(errText(x)); } }
+  if (f.id === 'uF') { cmd('user_save', { name: $('uN').value, phone: $('uP').value, password: $('uW').value }, "Sotuvchi qo'shildi").then(render).catch(() => {}); }
+});
+
+function route() {
+  const h = location.hash.slice(1);
+  view = TITLES[h] && (h !== 'narxlar' && h !== 'hisobot' || isOwner()) ? h : 'sotuv';
+  if (S) { render(); scrollTo(0, 0); }
+}
+addEventListener('hashchange', route);
+setInterval(() => { if (S && $('sub').textContent.indexOf(longDay(today())) !== 0) render(); }, 60000);
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if (S) route();                 // oxirgi ma'lumot bilan darhol ochiladi (internet bo'lmasa ham)
+start();
+}

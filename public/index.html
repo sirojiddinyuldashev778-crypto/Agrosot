@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AgroSot</title>
+<meta name="theme-color" content="#FFFFFF">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="app" class="app">
+<header class="top">
+<div><h1 id="ttl">AgroSot</h1><p id="sub" class="sub"></p></div>
+<div class="topr"><span id="pill" class="pill" hidden></span><button id="gear" class="icon" aria-label="Sozlamalar" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button></div>
+</header>
+<main id="view"><p class="muted center">Yuklanmoqda…</p></main>
+</div>
+<nav id="nav" hidden aria-label="Bo'limlar"><div class="in" id="navIn"></div></nav>
+
+<div class="sheet" id="sheet" hidden>
+<button class="bd" id="sheetBd" aria-label="Yopish"></button>
+<div class="box" role="dialog" aria-modal="true" aria-labelledby="shName">
+<div><div class="t1" id="shName"></div><div class="muted" id="shBase"></div></div>
+<label class="big"><input id="shInp" inputmode="numeric" aria-label="Yangi narx"><span id="shUnit">so'm/kg</span></label>
+<div class="g4" id="shSteps"></div>
+<p class="muted small" id="shLine"></p>
+<p class="muted small">Faqat shu sotuvga yoziladi. Asosiy narx o'zgarmaydi.</p>
+<div class="g2"><button class="btn" id="shReset">Asl narx</button><button class="btn p" id="shSave">Saqlash</button></div>
+</div>
+</div>
+
+<div class="toast" id="toast" role="status" hidden><span id="toastT"></span><button id="toastB" hidden></button></div>
+<script src="/app.js" defer></script>
+</body>
+</html>
