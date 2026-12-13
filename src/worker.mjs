@@ -29,7 +29,7 @@ async function rpc(env, fn, args, fetcher = fetch) {
   try {
     res = await fetcher(`${env.SUPABASE_URL}/rest/v1/rpc/${fn}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: env.SUPABASE_KEY, Authorization: `Bearer ${env.SUPABASE_KEY}` },
+      headers: { 'Content-Type': 'application/json', apikey: env.SUPABASE_KEY },
       body: JSON.stringify(args)
     });
   } catch (e) { throw new Fault('SERVICE_UNAVAILABLE', 503); }
@@ -110,16 +110,18 @@ function secure(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
+export async function handleApi(req, env, fetcher = fetch) {
+  try { return secure(await api(req, env, fetcher)); }
+  catch (e) {
+    const code = e instanceof Fault ? e.code : 'SERVER_ERROR';
+    return secure(json({ error: code }, e instanceof Fault ? e.status : 500));
+  }
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (url.pathname.startsWith('/api/')) {
-      try { return secure(await api(req, env)); }
-      catch (e) {
-        const code = e instanceof Fault ? e.code : 'SERVER_ERROR';
-        return secure(json({ error: code }, e instanceof Fault ? e.status : 500));
-      }
-    }
+    if (url.pathname.startsWith('/api/')) return handleApi(req, env);
     return secure(await env.ASSETS.fetch(req));
   }
 };
