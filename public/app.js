@@ -105,10 +105,17 @@ function render() {
 }
 
 function pill() {
-  const p = $('pill');
-  if (queue.length) { p.hidden = false; p.textContent = (online ? 'Yuborilmoqda' : "Internet yo'q") + ' · ' + queue.length; }
-  else if (!online) { p.hidden = false; p.textContent = "Internet yo'q"; }
-  else p.hidden = true;
+  const p = $('pill'); if (!S) { p.hidden = true; return; }
+  p.hidden = false;
+  const n = queue.length;
+  p.className = 'pill ' + (n ? 'wait' : online ? 'ok' : 'off');
+  p.textContent = n ? (online ? 'Yuborilmoqda · ' + n : 'Kutmoqda · ' + n) : online ? 'Sinxron ✓' : "Internet yo'q";
+  p.dataset.state = n ? 'wait' : online ? 'ok' : 'off';
+}
+function pillInfo() {
+  const n = queue.length;
+  if (n) { toast(online ? `${n} ta yozuv yuborilmoqda…` : `${n} ta yozuv telefonda kutmoqda. Internet kelishi bilan o'zi yuboriladi`); flush(); }
+  else toast(online ? "Hammasi serverga saqlangan" : "Internet yo'q. Yangi yozuvlar telefonda saqlanib turadi");
 }
 
 /* Sotuv (D: kassa) */
@@ -173,10 +180,10 @@ async function sell() {
 let flushing = false;
 async function flush() {
   if (flushing || !queue.length) return;
-  flushing = true;
+  flushing = true; let sent = 0;
   while (queue.length) {
     const q = queue[0];
-    try { await api('/api/cmd', q.kind === 'cash' ? { cmd: 'cash_create', body: q.body } : { cmd: 'sale_create', body: q.sale }); online = true; queue.shift(); store(K.queue, queue); }
+    try { await api('/api/cmd', q.kind === 'cash' ? { cmd: 'cash_create', body: q.body } : { cmd: 'sale_create', body: q.sale }); online = true; queue.shift(); store(K.queue, queue); sent++; pill(); }
     catch (e) {
       if (e.code === 'NET' || e.code === 'SERVICE_UNAVAILABLE' || e.status === 401) { online = e.code !== 'NET'; setTimeout(flush, 30000); break; }
       q.failed = errText(e); queue.shift(); store(K.queue, queue);
@@ -185,11 +192,15 @@ async function flush() {
     }
   }
   flushing = false; pill();
+  if (sent && !queue.length) toast(`Sinxronlandi: ${sent} ta yozuv serverga yuborildi ✓`);
   if (view === 'tarix' && !queue.length) loadHistory();
   if (view === 'xarajat' && !queue.length) loadKassa();
 }
 addEventListener('online', () => { online = true; flush(); pill(); });
 addEventListener('offline', () => { online = false; pill(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && queue.length) flush(); });
+setInterval(() => { if (queue.length && navigator.onLine) flush(); }, 60000);
+$('pill').addEventListener('click', pillInfo);
 
 async function cancelSale(id, restore) {
   const qi = queue.findIndex(q => q.sale?.id === id);

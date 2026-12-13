@@ -12,7 +12,8 @@ h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.4px;line-height:1.1}
 .sub{margin:2px 0 0;color:var(--mut);font-size:14px}
 .topr{display:flex;align-items:center;gap:6px}
 .icon{width:44px;height:44px;border:0;background:transparent;border-radius:12px;display:grid;place-items:center;color:var(--mut)}
-.pill{font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;background:var(--osoft);color:var(--o);white-space:nowrap}
+.pill{font-size:13px;font-weight:700;padding:0 12px;min-height:34px;border:0;border-radius:999px;background:var(--osoft);color:var(--o);white-space:nowrap}
+.pill.ok{background:var(--gsoft);color:var(--g)}.pill.off{background:var(--soft);color:var(--mut)}
 main{padding:0 18px}
 .muted{color:var(--mut)}.small{font-size:13px;margin:0}.center{text-align:center;padding:40px 0}
 .tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin:4px 0 4px;overflow-x:auto;scrollbar-width:none}

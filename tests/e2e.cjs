@@ -32,7 +32,7 @@ const URL = process.env.URL || 'http://localhost:8788';
   await p.reload().catch(() => {}); await p.waitForTimeout(800);   // offline qayta ochish (service worker)
   await shot('e4');
   await ctx.setOffline(false); await p.evaluate(() => dispatchEvent(new Event('online')));
-  await p.waitForFunction(() => document.getElementById('pill').hidden, null, { timeout: 20000 });
+  await p.waitForFunction(() => document.getElementById('pill').dataset.state === 'ok', null, { timeout: 20000 });
   await p.click('nav a[data-v=tarix]'); await p.waitForSelector('.sale');
   assert.equal((await p.$$('.sale')).length, 2);
   assert.match(await p.textContent('#hist .total .v'), /2 715 000/);
@@ -52,7 +52,7 @@ const URL = process.env.URL || 'http://localhost:8788';
   await p.waitForFunction(() => document.querySelectorAll('#kList .cash').length === 2);
   await shot('e6b');
   await ctx.setOffline(false); await p.evaluate(() => dispatchEvent(new Event('online')));
-  await p.waitForFunction(() => document.getElementById('pill').hidden, null, { timeout: 20000 });
+  await p.waitForFunction(() => document.getElementById('pill').dataset.state === 'ok', null, { timeout: 20000 });
   await p.click('nav a[data-v=tarix]'); await p.waitForFunction(() => document.querySelectorAll('#hist .cash').length === 2);
   await p.click('nav a[data-v=hisobot]'); await p.waitForSelector('#rep .money');
   assert.match(await p.textContent('#rep .money .pf b'), /2 365 000/);
