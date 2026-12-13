@@ -95,7 +95,7 @@ export async function api(req, env, fetcher = fetch) {
     if (path === '/api/cmd' && req.method === 'POST') {
       const b = await readBody(req);
       if (typeof b.cmd !== 'string' || b.cmd.length > 40) throw new Fault('BAD_REQUEST');
-      const fn = b.cmd.startsWith('cash_') ? 'agro_cash_command' : 'agro_command';
+      const fn = b.cmd.startsWith('cash_') ? 'agro_cash_command' : b.cmd === 'user_role' ? 'agro_admin_command' : 'agro_command';
       return json(await rpc(env, fn, { p_token: tok, p_cmd: b.cmd, p_body: b.body || {} }, fetcher));
     }
   } catch (e) {

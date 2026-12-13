@@ -408,8 +408,10 @@ function vSettings() {
   const sellers = users.filter(u => u.role !== 'owner');
   return `<div class="card"><b>${esc(S.me.name)}</b><span class="muted">+${esc(S.me.phone)} · ${S.me.role === 'owner' ? 'Egasi' : 'Sotuvchi'}</span></div>
   ${isOwner() ? `<p class="sec">Mahsulotlar</p><a class="fold lnk" href="#narxlar">Narxlar va mahsulotlar<span aria-hidden="true">›</span></a>` : ''}
-  ${isOwner() ? `<p class="sec">Sotuvchilar</p><div class="list">${sellers.map(u => `<div class="li"><div class="mid"><b>${esc(u.name)}</b><span>+${esc(u.phone)}${u.active ? '' : " · o'chirilgan"}</span></div>
-    <button class="link${u.active ? ' d' : ''}" data-a="${u.active ? 'uoff' : 'uon'}" data-id="${esc(u.id)}">${u.active ? "O'chirish" : 'Yoqish'}</button></div>`).join('') || `<p class="muted small">Hali sotuvchi yo'q.</p>`}</div>
+  ${isOwner() ? `<p class="sec">Foydalanuvchilar</p><div class="list">${users.filter(u => u.id !== S.me.id).map(u => `<div class="li"><div class="mid"><b>${esc(u.name)}</b><span>+${esc(u.phone)} · ${u.role === 'owner' ? '<span class="tag g">Egasi</span>' : 'Sotuvchi'}${u.active ? '' : " · o'chirilgan"}</span></div>
+    <button class="link" data-a="${u.role === 'owner' ? 'rseller' : 'rowner'}" data-id="${esc(u.id)}">${u.role === 'owner' ? 'Sotuvchi qilish' : 'Egasi qilish'}</button>
+    <button class="link${u.active ? ' d' : ''}" data-a="${u.active ? 'uoff' : 'uon'}" data-id="${esc(u.id)}">${u.active ? "O'chirish" : 'Yoqish'}</button></div>`).join('') || `<p class="muted small">Hali hech kim qo'shilmagan.</p>`}</div>
+    <p class="muted small">Egasi hammasini ko'radi: hisobot, foyda, narxlar, xarajatlar. Sotuvchi faqat sotuv va xarajat yozadi, o'zinikini ko'radi.</p>
     <details class="fold"><summary>Sotuvchi qo'shish</summary><form id="uF" class="fb"><label class="field"><span>Ismi</span><input class="inp" id="uN" maxlength="60" required></label>
     <label class="field"><span>Telefon raqami</span><input class="inp" id="uP" inputmode="tel" placeholder="90 123 45 67" required></label>
     <label class="field"><span>Parol (kamida 6 belgi)</span><input class="inp" id="uW" minlength="6" required></label><button class="btn p w">Qo'shish</button>
@@ -564,6 +566,7 @@ $('view').addEventListener('click', async e => {
   else if (a === 'adds') { const n = sortsOf(id).reduce((m, s) => Math.max(m, s.order || 0), 0) + 1; cmd('sort_save', { pid: id, name: n + '-sort', price: 0 }).then(render).catch(() => {}); }
   else if (a === 'dels') { if (arm(b, 's' + id, 'Olib tashlash?')) { cmd('sort_save', { id, hidden: true }, 'Sort olib tashlandi. Eski sotuvlarda saqlanadi').then(render).catch(() => {}); delete cart[id]; store(K.cart, cart); } }
   else if (a === 'delp') { if (arm(b, 'p' + id, 'Olib tashlash?')) cmd('product_save', { id, hidden: true }, 'Mahsulot olib tashlandi').then(render).catch(() => {}); }
+  else if (a === 'rowner' || a === 'rseller') { if (arm(b, 'r' + id, a === 'rowner' ? 'Rostdan egasi?' : 'Rostdan?')) cmd('user_role', { id, role: a === 'rowner' ? 'owner' : 'seller' }, a === 'rowner' ? "Endi u ham egasi: hisobot va moliya ochildi" : 'Endi u sotuvchi').then(render).catch(() => {}); }
   else if (a === 'uoff' || a === 'uon') { if (a === 'uon' || arm(b, 'u' + id, 'Rostdan?')) cmd('user_save', { id, active: a === 'uon' }, 'Saqlandi').then(render).catch(() => {}); }
   else if (a === 'logout') { try { await api('/api/logout', {}); } catch {} S = null; localStorage.removeItem(K.state); localStorage.removeItem(K.cart); cart = {}; start(); }
 });

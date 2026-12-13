@@ -98,3 +98,18 @@ test('kirim-chiqim: xarajat, boshqa kirim, foyda, ruxsatlar', async () => {
   assert.equal((await rpc(db, 'agro_cash_command', { p_token: stok, p_cmd: 'cash_cancel', p_body: { id: other } })).body.message, 'FORBIDDEN');
   assert.equal((await rpc(db, 'agro_cash_command', { p_token: stok, p_cmd: 'cash_cancel', p_body: { id: mine } })).body.cash.status, 'cancelled');
 });
+
+test('rollar: egasi boshqani egasi qiladi, o\'zini o\'zgartira olmaydi', async () => {
+  const db = await makeDb();
+  const tok = (await rpc(db, 'agro_setup', { p_phone: '901234567', p_name: 'Ega', p_password: 'parol123' })).body.token;
+  const uid = (await rpc(db, 'agro_command', { p_token: tok, p_cmd: 'user_save', p_body: { phone: '911112233', name: 'Bosh', password: 'sotuv12' } })).body.id;
+  const stok = (await rpc(db, 'agro_login', { p_phone: '911112233', p_password: 'sotuv12' })).body.token;
+  const today = (await rpc(db, 'agro_state', { p_token: tok })).body.today;
+  assert.equal((await rpc(db, 'agro_report', { p_token: stok, p_from: today, p_to: today })).body.message, 'FORBIDDEN');
+  assert.equal((await rpc(db, 'agro_admin_command', { p_token: stok, p_cmd: 'user_role', p_body: { id: uid, role: 'owner' } })).body.message, 'FORBIDDEN', 'sotuvchi o\'zini egasi qila olmaydi');
+  assert.equal((await rpc(db, 'agro_admin_command', { p_token: tok, p_cmd: 'user_role', p_body: { id: uid, role: 'owner' } })).body.role, 'owner');
+  assert.ok((await rpc(db, 'agro_report', { p_token: stok, p_from: today, p_to: today })).body.from, 'yangi egasi hisobotni ko\'radi');
+  const me = (await rpc(db, 'agro_state', { p_token: tok })).body.me.id;
+  assert.equal((await rpc(db, 'agro_admin_command', { p_token: tok, p_cmd: 'user_role', p_body: { id: me, role: 'seller' } })).body.message, 'FORBIDDEN');
+  assert.equal((await rpc(db, 'agro_admin_command', { p_token: tok, p_cmd: 'user_role', p_body: { id: uid, role: 'boss' } })).body.message, 'BAD_REQUEST');
+});
