@@ -8,6 +8,7 @@ const ERR = {
   BAD_PHONE: "Telefon raqam noto'g'ri", WEAK_PASSWORD: "Parol kamida 6 belgidan iborat bo'lsin", PHONE_TAKEN: "Bu raqam allaqachon bor",
   FORBIDDEN: "Bu amal uchun ruxsat yo'q", SERVICE_UNAVAILABLE: "Server javob bermadi. Birozdan keyin urinib ko'ring",
   BAD_KG: "Kg noto'g'ri", BAD_PRICE: "Narx noto'g'ri", UNKNOWN_SORT: "Sort topilmadi, sahifani yangilang", EMPTY_SALE: "Hech narsa tanlanmagan",
+  BAD_AMOUNT: "Summa noto'g'ri", BAD_CATEGORY: "Turini tanlang", BAD_DAY: "Sana noto'g'ri", BAD_REQUEST: "So'rov noto'g'ri. Sahifani yangilang",
   NET: "Internet yo'q", ALREADY_SET_UP: "Ilova allaqachon sozlangan. Kirish sahifasini oching"
 };
 const K = { state: 'agrosot.state.v1', queue: 'agrosot.queue.v1', cart: 'agrosot.cart.v1' };
@@ -69,16 +70,17 @@ const colorOf = (p, s) => {
 /* ---------- ekranlar ---------- */
 const NAV_ALL = [
   ['sotuv', 'Sotuv', '<path d="M3 4h2l2.4 11h11l2-8H6.3"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/>'],
-  ['narxlar', 'Narxlar', '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="8" cy="8" r="1.6"/>', true],
+  ['xarajat', 'Xarajat', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M7 15h4"/>'],
   ['tarix', 'Tarix', '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'],
   ['hisobot', 'Hisobot', '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>', true],
   ['sozlama', 'Sozlamalar', '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>']
 ];
-const TITLES = { sotuv: 'Sotuv', narxlar: 'Narxlar', tarix: 'Tarix', hisobot: 'Hisobot', sozlama: 'Sozlamalar' };
+const TITLES = { sotuv: 'Sotuv', xarajat: 'Kirim-chiqim', narxlar: 'Narxlar', tarix: 'Tarix', hisobot: 'Hisobot', sozlama: 'Sozlamalar' };
 
 function renderNav() {
   const items = NAV_ALL.filter(n => !n[3] || isOwner());
-  $('navIn').innerHTML = items.map(([k, l, ic]) => `<a href="#${k}" data-v="${k}"${k === view ? ' aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>${l}</a>`).join('');
+  const cur = view === 'narxlar' ? 'sozlama' : view;
+  $('navIn').innerHTML = items.map(([k, l, ic]) => `<a href="#${k}" data-v="${k}"${k === cur ? ' aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>${l}</a>`).join('');
   $('nav').hidden = false;
 }
 
@@ -95,6 +97,7 @@ function render() {
   renderNav();
   if (view === 'sotuv') { paint(vSotuv()); cartBar(); }
   else if (view === 'narxlar') paint(vNarx());
+  else if (view === 'xarajat') { paint(vKassa()); loadKassa(); }
   else if (view === 'tarix') { paint(vTarixShell()); loadHistory(); }
   else if (view === 'hisobot') { paint(vReportShell()); loadReport(); }
   else if (view === 'sozlama') paint(vSettings());
@@ -173,7 +176,7 @@ async function flush() {
   flushing = true;
   while (queue.length) {
     const q = queue[0];
-    try { await api('/api/cmd', { cmd: 'sale_create', body: q.sale }); online = true; queue.shift(); store(K.queue, queue); }
+    try { await api('/api/cmd', q.kind === 'cash' ? { cmd: 'cash_create', body: q.body } : { cmd: 'sale_create', body: q.sale }); online = true; queue.shift(); store(K.queue, queue); }
     catch (e) {
       if (e.code === 'NET' || e.code === 'SERVICE_UNAVAILABLE' || e.status === 401) { online = e.code !== 'NET'; setTimeout(flush, 30000); break; }
       q.failed = errText(e); queue.shift(); store(K.queue, queue);
@@ -183,12 +186,13 @@ async function flush() {
   }
   flushing = false; pill();
   if (view === 'tarix' && !queue.length) loadHistory();
+  if (view === 'xarajat' && !queue.length) loadKassa();
 }
 addEventListener('online', () => { online = true; flush(); pill(); });
 addEventListener('offline', () => { online = false; pill(); });
 
 async function cancelSale(id, restore) {
-  const qi = queue.findIndex(q => q.sale.id === id);
+  const qi = queue.findIndex(q => q.sale?.id === id);
   if (qi >= 0) { queue.splice(qi, 1); store(K.queue, queue); }
   else {
     try { await api('/api/cmd', { cmd: 'sale_cancel', body: { id } }); }
@@ -229,21 +233,114 @@ function saleHtml(s, pending) {
   return `<div class="sale${cx ? ' cx' : ''}"><div class="hd"><b>${hm(s.ts)}</b>${pending ? '<span class="tag o">Yuborilmagan</span>' : ''}${cx ? `<span class="tag r">Bekor qilingan${s.cancelled_by ? ' · ' + esc(s.cancelled_by) : ''}</span>` : ''}${isOwner() && s.user ? `<span class="tag">${esc(s.user)}</span>` : ''}<span class="sum">${fmt(s.total)}</span></div>${items}
   ${canCancel ? `<button class="link d" data-a="cancel" data-id="${esc(s.id)}">Bekor qilish</button>` : ''}</div>`;
 }
+function cashHtml(x, pending) {
+  const cx = x.status === 'cancelled', out = x.kind === 'out';
+  const canCancel = !cx && (pending || isOwner() || (x.user_id === S.me.id && Date.now() - x.ts < 30 * 60000));
+  return `<div class="sale cash${cx ? ' cx' : ''}"><div class="hd"><b>${hm(x.ts)}</b><span class="tag ${out ? 'r' : 'g'}">${out ? 'Xarajat' : 'Kirim'}</span>${pending ? '<span class="tag o">Yuborilmagan</span>' : ''}${cx ? `<span class="tag r">Bekor qilingan${x.cancelled_by ? ' · ' + esc(x.cancelled_by) : ''}</span>` : ''}${isOwner() && x.user ? `<span class="tag">${esc(x.user)}</span>` : ''}<span class="sum ${out ? 'neg' : ''}">${out ? '−' : '+'}${fmt(x.amount)}</span></div>
+  <div class="it"><span>${esc(x.category)}${x.note ? ' · ' + esc(x.note) : ''}</span></div>
+  ${canCancel ? `<button class="link d" data-a="ccancel" data-id="${esc(x.id)}">Bekor qilish</button>` : ''}</div>`;
+}
+const HK = 'agrosot.hist.v1';
+function histCache(day, data) {
+  const all = load(HK, {});
+  if (data) { all[day] = { ...data, at: Date.now() }; const ks = Object.keys(all).sort().reverse(); ks.slice(14).forEach(k => delete all[k]); store(HK, all); }
+  return all[day];
+}
+async function dayData(day) {
+  try {
+    const [sales, cash] = await Promise.all([api('/api/sales?day=' + day), api('/api/cash?day=' + day)]);
+    online = true; histCache(day, { sales, cash }); return { sales, cash };
+  } catch (e) {
+    if (e.code === 'NET') online = false;
+    const c = histCache(day);
+    if (c && (e.code === 'NET' || e.code === 'SERVICE_UNAVAILABLE')) return { sales: c.sales, cash: c.cash, stale: c.at, err: e };
+    return { sales: [], cash: [], err: e };
+  }
+}
 let histSeq = 0;
 async function loadHistory() {
   const seq = ++histSeq, day = histDay;
-  const pend = queue.filter(q => q.view.day === day).map(q => q.view);
-  let list = [], err = '';
-  try { list = await api('/api/sales?day=' + day); online = true; } catch (e) { err = e.code === 'NET' ? "Internet yo'q: tarixni ko'rsatib bo'lmadi" : errText(e); if (e.code === 'NET') online = false; }
+  const d = await dayData(day);
   if (seq !== histSeq || view !== 'tarix') return;
-  const ok = list.filter(s => s.status !== 'cancelled').concat(pend);
-  const tot = ok.reduce((a, s) => a + Number(s.total || 0), 0), kg = ok.reduce((a, s) => a + Number(s.kg || 0), 0);
-  $('hist').innerHTML = `<div class="total"><div class="l">${day === today() ? 'Bugun' : longDay(day)} · ${isOwner() ? 'jami tushum' : 'mening sotuvlarim'}</div><div class="v">${fmt(tot)} so'm</div></div>
-    <div class="stats"><span><b>${fkg(kg)}</b>kg</span><span><b>${ok.length}</b>chek</span><span><b>${list.length - list.filter(s => s.status !== 'cancelled').length}</b>bekor</span></div>
+  const pendS = queue.filter(q => !q.kind && q.view.day === day).map(q => q.view);
+  const pendC = queue.filter(q => q.kind === 'cash' && q.view.day === day).map(q => q.view);
+  const sales = d.sales.filter(s => !pendS.find(p => p.id === s.id)), cash = d.cash.filter(x => !pendC.find(p => p.id === x.id));
+  const okS = sales.filter(s => s.status !== 'cancelled').concat(pendS), okC = cash.filter(x => x.status !== 'cancelled').concat(pendC);
+  const tot = okS.reduce((a, s) => a + Number(s.total || 0), 0), kg = okS.reduce((a, s) => a + Number(s.kg || 0), 0);
+  const cin = okC.filter(x => x.kind === 'in').reduce((a, x) => a + Number(x.amount), 0), cout = okC.filter(x => x.kind === 'out').reduce((a, x) => a + Number(x.amount), 0);
+  const err = d.err && !d.stale ? (d.err.code === 'NET' ? "Internet yo'q: tarixni ko'rsatib bo'lmadi" : errText(d.err)) : '';
+  const rows = [...pendS.map(s => [s.ts, saleHtml(s, true)]), ...sales.map(s => [s.ts, saleHtml(s, false)]),
+    ...pendC.map(x => [x.ts, cashHtml(x, true)]), ...cash.map(x => [x.ts, cashHtml(x, false)])].sort((a, b) => b[0] - a[0]).map(r => r[1]).join('');
+  $('hist').innerHTML = `<div class="total"><div class="l">${day === today() ? 'Bugun' : longDay(day)} · ${isOwner() ? 'sotuv tushumi' : 'mening sotuvlarim'}</div><div class="v">${fmt(tot)} so'm</div></div>
+    <div class="stats"><span><b>${fkg(kg)}</b>kg</span><span><b>${okS.length}</b>chek</span>${cout ? `<span><b class="neg">−${fmt(cout)}</b>xarajat</span>` : ''}${cin ? `<span><b>+${fmt(cin)}</b>kirim</span>` : ''}</div>
+    ${cout || cin ? `<div class="stats"><span><b>${fmt(tot + cin - cout)} so'm</b>kun natijasi (kirim − chiqim)</span></div>` : ''}
+    ${d.stale ? `<p class="warn">Internet yo'q. Oxirgi ko'rilgan holat (${hm(d.stale)}). Yangi yozuvlar internet kelganda yuboriladi.</p>` : ''}
     ${err ? `<p class="err">${esc(err)}</p>` : ''}
-    ${pend.map(s => saleHtml(s, true)).join('')}${list.map(s => saleHtml(s, false)).join('')}
-    ${!list.length && !pend.length && !err ? `<div class="empty">Bu kunda sotuv yo'q</div>` : ''}`;
+    ${rows || (!err ? `<div class="empty">Bu kunda yozuv yo'q</div>` : '')}`;
   pill();
+}
+
+/* Kirim-chiqim */
+const CATS = { out: ["O'g'it", 'Dori', 'Ish haqi', 'Gaz', 'Svet', 'Suv', "Ko'chat, urug'", 'Transport', "Ta'mir", 'Boshqa'],
+  in: ['Qarz qaytdi', 'Subsidiya', 'Boshqa'] };
+let kKind = 'out', kCat = '', kSeq = 0;
+function vKassa() {
+  const cats = CATS[kKind];
+  if (!cats.includes(kCat)) kCat = '';
+  return `<div class="seg" role="group" aria-label="Turi"><button data-a="kkind" data-id="out" aria-pressed="${kKind === 'out'}">Xarajat</button><button data-a="kkind" data-id="in" aria-pressed="${kKind === 'in'}">Boshqa kirim</button></div>
+  <form id="kF">
+    <p class="sec">${kKind === 'out' ? 'Nimaga sarflandi?' : 'Qayerdan kirim?'}</p>
+    <div class="cats">${cats.map(x => `<button type="button" data-a="kcat" data-id="${esc(x)}" aria-pressed="${x === kCat}">${esc(x)}</button>`).join('')}</div>
+    <label class="field mt"><span>Summa, so'm</span><input class="inp amt" id="kA" inputmode="numeric" autocomplete="off" placeholder="0"></label>
+    <label class="field"><span>Izoh (ixtiyoriy)</span><input class="inp" id="kN" maxlength="200" placeholder="${kKind === 'out' ? 'Masalan: 2 qop karbamid' : 'Masalan: Aliyev qarzi'}"></label>
+    <label class="field"><span>Sana</span><input class="inp" type="date" id="kD" value="${today()}" max="${today()}"></label>
+    <p class="err" id="kE"></p>
+    <button class="btn p w" id="kS">Saqlash</button>
+  </form>
+  <div id="kList"></div>`;
+}
+async function loadKassa() {
+  const seq = ++kSeq, day = today();
+  const d = await dayData(day);
+  if (seq !== kSeq || view !== 'xarajat' || !$('kList')) return;
+  const pend = queue.filter(q => q.kind === 'cash' && q.view.day === day).map(q => q.view);
+  const list = d.cash.filter(x => !pend.find(p => p.id === x.id));
+  const ok = list.filter(x => x.status !== 'cancelled').concat(pend);
+  const out = ok.filter(x => x.kind === 'out').reduce((a, x) => a + Number(x.amount), 0);
+  $('kList').innerHTML = `<p class="sec">Bugun${out ? ` · xarajat ${fmt(out)} so'm` : ''}</p>` +
+    (d.stale ? `<p class="warn">Internet yo'q. Oxirgi ko'rilgan holat.</p>` : '') +
+    ([...pend.map(x => cashHtml(x, true)), ...list.map(x => cashHtml(x, false))].join('') || `<p class="muted small">Bugun hali yozuv yo'q.</p>`);
+}
+async function saveCash() {
+  const amount = num($('kA').value.replace(/\s/g, '')), day = $('kD').value || today(), note = $('kN').value.trim();
+  const err = $('kE'); err.textContent = '';
+  if (!kCat) { err.textContent = 'Turini tanlang'; return; }
+  if (!(amount > 0)) { err.textContent = 'Summani yozing'; $('kA').focus(); return; }
+  if (day > today()) { err.textContent = "Kelajak sanasi bo'lmaydi"; return; }
+  const body = { id: uuid(), client_at: new Date().toISOString(), kind: kKind, category: kCat, amount, note, day };
+  const view_ = { ...body, ts: Date.now(), status: 'ok', user_id: S.me.id };
+  $('kS').disabled = true;
+  try {
+    await api('/api/cmd', { cmd: 'cash_create', body }); online = true;
+    toast(`Saqlandi · ${kKind === 'out' ? '−' : '+'}${fmt(amount)} so'm`, 'Bekor qilish', () => cancelCash(body.id));
+  } catch (e) {
+    if (e.code === 'NET' || e.code === 'SERVICE_UNAVAILABLE') {
+      online = e.code !== 'NET';
+      queue.push({ kind: 'cash', body, view: view_ }); store(K.queue, queue);
+      toast("Internet yo'q: yozuv telefonda turibdi, internet kelganda o'zi yuboriladi");
+      setTimeout(flush, 15000);
+    } else { $('kS').disabled = false; err.textContent = errText(e); return; }
+  }
+  kCat = ''; render();
+}
+async function cancelCash(id) {
+  const qi = queue.findIndex(q => q.kind === 'cash' && q.body.id === id);
+  if (qi >= 0) { queue.splice(qi, 1); store(K.queue, queue); }
+  else {
+    try { await api('/api/cmd', { cmd: 'cash_cancel', body: { id } }); }
+    catch (e) { toast(e.code === 'NET' ? "Internet yo'q: bekor qilib bo'lmadi" : errText(e)); return; }
+  }
+  render(); toast('Bekor qilindi. Tarixda iz qoldi');
 }
 
 /* Hisobot */
@@ -276,14 +373,20 @@ async function loadReport() {
   const prod = Object.entries(by).sort((a, b) => b[1].sum - a[1].sum).map(([pn, P]) => `<p class="sec">${esc(pn)} · ${fmt(P.sum)} so'm · ${fkg(P.kg)} kg</p>` +
     P.rows.map(x => `<div class="br"><div class="a"><b>${esc(x.sort)}</b><span>${fmt(x.sum)} so'm</span></div><div class="bar"><i data-w="${P.sum ? Math.max(1, x.sum / P.sum * 100).toFixed(1) : 0}"></i></div><div class="s"><span>${fkg(x.kg)} ${esc(x.unit || 'kg')}</span><span>o'rtacha ${fmt(x.kg ? x.sum / x.kg : 0)} so'm</span></div></div>`).join('')).join('');
   const mx = Math.max(1, ...r.days.map(d => Number(d.sum)));
-  const days = r.days.length > 1 ? `<p class="sec">Kunlar bo'yicha</p>` + r.days.map(d => `<div class="br"><div class="a"><b>${shortDay(d.day)}</b><span>${fmt(d.sum)} so'm</span></div><div class="bar"><i data-w="${Math.max(1, d.sum / mx * 100).toFixed(1)}"></i></div><div class="s"><span>${fkg(d.kg)} kg</span><span>${d.n} chek</span></div></div>`).join('') : '';
+  const days = r.days.length > 1 ? `<p class="sec">Kunlar bo'yicha</p>` + r.days.map(d => `<div class="br"><div class="a"><b>${shortDay(d.day)}</b><span>${fmt(d.sum)} so'm</span></div><div class="bar"><i data-w="${Math.max(d.sum ? 1 : 0, d.sum / mx * 100).toFixed(1)}"></i></div><div class="s"><span>${fkg(d.kg)} kg · ${d.n} chek</span><span>${Number(d.out) ? `<span class="neg">xarajat −${fmt(d.out)}</span>` : ''}</span></div></div>`).join('') : '';
+  const outs = (r.cats || []).filter(x => x.kind === 'out'), ins = (r.cats || []).filter(x => x.kind === 'in');
+  const exp = Number(r.expense || 0), oin = Number(r.other_in || 0), profit = Number(r.profit ?? r.total);
+  const catHtml = (list, total, title) => list.length ? `<p class="sec">${title} · ${fmt(total)} so'm</p>` + list.map(x => `<div class="br"><div class="a"><b>${esc(x.category)}</b><span>${fmt(x.sum)} so'm</span></div><div class="bar ${x.kind === 'out' ? 'red' : ''}"><i data-w="${total ? Math.max(1, x.sum / total * 100).toFixed(1) : 0}"></i></div><div class="s"><span>${x.n} ta yozuv</span><span></span></div></div>`).join('') : '';
+  const money = `<div class="money"><div><span>Sotuv tushumi</span><b>${fmt(r.total)}</b></div>${oin ? `<div><span>Boshqa kirim</span><b>+${fmt(oin)}</b></div>` : ''}<div><span>Xarajat</span><b class="neg">−${fmt(exp)}</b></div><div class="pf"><span>Foyda</span><b class="${profit < 0 ? 'neg' : ''}">${fmt(profit)} so'm</b></div></div>`;
   const lines = [['Davr', label], [], ['Mahsulot', 'Sort', 'Kg', "O'rtacha narx", 'Summa']]
     .concat(r.sorts.map(x => [x.product, x.sort, String(Math.round(x.kg * 10) / 10).replace('.', ','), Math.round(x.kg ? x.sum / x.kg : 0), Math.round(x.sum)]))
-    .concat([['Jami', '', String(Math.round(r.kg * 10) / 10).replace('.', ','), '', Math.round(r.total)]]);
+    .concat([['Jami sotuv', '', String(Math.round(r.kg * 10) / 10).replace('.', ','), '', Math.round(r.total)]])
+    .concat([[], ['Kirim-chiqim', 'Turi', '', '', 'Summa']], (r.cats || []).map(x => [x.kind === 'out' ? 'Xarajat' : 'Boshqa kirim', x.category, '', '', Math.round(x.kind === 'out' ? -x.sum : x.sum)]))
+    .concat([['Jami xarajat', '', '', '', -Math.round(exp)], ['Foyda', '', '', '', Math.round(profit)]]);
   lastReport = lines.map(l => l.join('\t')).join('\n');
-  $('rep').innerHTML = `<div class="total"><div class="l">${esc(label)} · jami tushum</div><div class="v">${fmt(r.total)} so'm</div></div>
+  $('rep').innerHTML = `<div class="total"><div class="l">${esc(label)}</div></div>${money}
     <div class="stats"><span><b>${fkg(r.kg)}</b>kg</span><span><b>${r.count}</b>chek</span><span><b>${fmt(r.kg ? r.total / r.kg : 0)}</b>o'rtacha so'm/kg</span></div>
-    ${r.count ? prod + days + `<p><button class="btn w" data-a="copy">Excel uchun nusxa olish</button></p>` : `<div class="empty">Bu davrda sotuv yo'q</div>`}`;
+    ${r.count || outs.length || ins.length ? prod + catHtml(outs, exp, 'Xarajatlar') + catHtml(ins, oin, 'Boshqa kirimlar') + days + `<p><button class="btn w" data-a="copy">Excel uchun nusxa olish</button></p>` : `<div class="empty">Bu davrda yozuv yo'q</div>`}`;
   $('rep').querySelectorAll('[data-w]').forEach(el => { el.style.width = el.dataset.w + '%'; });
 }
 let lastReport = '';
@@ -293,6 +396,7 @@ function vSettings() {
   const users = isOwner() ? (S.users || []) : [];
   const sellers = users.filter(u => u.role !== 'owner');
   return `<div class="card"><b>${esc(S.me.name)}</b><span class="muted">+${esc(S.me.phone)} · ${S.me.role === 'owner' ? 'Egasi' : 'Sotuvchi'}</span></div>
+  ${isOwner() ? `<p class="sec">Mahsulotlar</p><a class="fold lnk" href="#narxlar">Narxlar va mahsulotlar<span aria-hidden="true">›</span></a>` : ''}
   ${isOwner() ? `<p class="sec">Sotuvchilar</p><div class="list">${sellers.map(u => `<div class="li"><div class="mid"><b>${esc(u.name)}</b><span>+${esc(u.phone)}${u.active ? '' : " · o'chirilgan"}</span></div>
     <button class="link${u.active ? ' d' : ''}" data-a="${u.active ? 'uoff' : 'uon'}" data-id="${esc(u.id)}">${u.active ? "O'chirish" : 'Yoqish'}</button></div>`).join('') || `<p class="muted small">Hali sotuvchi yo'q.</p>`}</div>
     <details class="fold"><summary>Sotuvchi qo'shish</summary><form id="uF" class="fb"><label class="field"><span>Ismi</span><input class="inp" id="uN" maxlength="60" required></label>
@@ -436,6 +540,9 @@ $('view').addEventListener('click', async e => {
   if (a === 'retry') start();
   else if (a === 'tpl') cmd('template', {}, 'Qo\'shildi. Endi narxlarni yozing').then(() => { location.hash = '#narxlar'; render(); }).catch(() => {});
   else if (a === 'pick') openSheet(id);
+  else if (a === 'kkind') { kKind = id; kCat = ''; render(); }
+  else if (a === 'kcat') { kCat = id; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('kE').textContent = ''; $('kA').focus(); }
+  else if (a === 'ccancel') { if (arm(b, 'k' + id, 'Rostdan bekor qilinsinmi?')) { await cancelCash(id); } }
   else if (a === 'rm') { delete cart[id]; store(K.cart, cart); render(); }
   else if (a === 'sell') sell();
   else if (a === 'cancel') { if (arm(b, 'c' + id, 'Rostdan bekor qilinsinmi?')) { await cancelSale(id); if (view === 'tarix') loadHistory(); } }
@@ -457,6 +564,7 @@ $('view').addEventListener('input', e => {
     if (!v && cart[sid].price == null) delete cart[sid];
     store(K.cart, cart); t.closest('.row').classList.toggle('on', num(v) > 0); cartBar();
   }
+  if (t.id === 'kA') { const v = t.value.replace(/[^0-9]/g, '').slice(0, 11); t.value = v ? fmt(Number(v)) : ''; }
   if (t.dataset.sprice) { const v = t.value.replace(/[^0-9]/g, '').slice(0, 9); t.value = v ? fmt(Number(v)) : ''; }
 });
 $('view').addEventListener('change', e => {
@@ -483,6 +591,7 @@ $('view').addEventListener('submit', async e => {
   }
   if (f.id === 'addP') { const name = $('newP').value.trim(); if (!name) return; const n = products().length;
     cmd('product_save', { name, color: PAL[n % PAL.length] }).then(async r => { await cmd('sort_save', { pid: r.id, name: '1-sort', price: 0 }); curP = r.id; render(); toast(name + " qo'shildi. Narxini yozing"); }).catch(() => {}); }
+  if (f.id === 'kF') { saveCash(); return; }
   if (f.id === 'pwF') { try { await api('/api/cmd', { cmd: 'password', body: { current: $('pwC').value, next: $('pwN').value } }); toast("Parol o'zgardi"); f.reset(); } catch (x) { toast(errText(x)); } }
   if (f.id === 'uF') { cmd('user_save', { name: $('uN').value, phone: $('uP').value, password: $('uW').value }, "Sotuvchi qo'shildi").then(render).catch(() => {}); }
 });

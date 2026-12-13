@@ -6,7 +6,8 @@ const MAX_AGE = 60 * 24 * 3600;
 class Fault extends Error { constructor(code, status = 400) { super(code); this.code = code; this.status = status; } }
 
 const MESSAGES = new Set(['SIGN_IN_REQUIRED', 'ALREADY_SET_UP', 'BAD_PHONE', 'WEAK_PASSWORD', 'LOGIN_FAILED', 'LOCKED',
-  'FORBIDDEN', 'BAD_PERIOD', 'EMPTY_SALE', 'UNKNOWN_SORT', 'BAD_KG', 'BAD_PRICE', 'NOT_FOUND', 'NOT_EMPTY', 'PHONE_TAKEN', 'UNKNOWN_COMMAND']);
+  'FORBIDDEN', 'BAD_PERIOD', 'EMPTY_SALE', 'UNKNOWN_SORT', 'BAD_KG', 'BAD_PRICE', 'NOT_FOUND', 'NOT_EMPTY', 'PHONE_TAKEN', 'UNKNOWN_COMMAND',
+  'BAD_CATEGORY', 'BAD_AMOUNT', 'BAD_DAY', 'BAD_REQUEST']);
 const STATUS = { SIGN_IN_REQUIRED: 401, LOGIN_FAILED: 401, LOCKED: 429, FORBIDDEN: 403, NOT_FOUND: 404 };
 
 function getCookie(req) {
@@ -82,6 +83,10 @@ export async function api(req, env, fetcher = fetch) {
       const day = url.searchParams.get('day'); if (!isDay(day)) throw new Fault('BAD_REQUEST');
       return json(await rpc(env, 'agro_sales', { p_token: tok, p_day: day }, fetcher));
     }
+    if (path === '/api/cash' && req.method === 'GET') {
+      const day = url.searchParams.get('day'); if (!isDay(day)) throw new Fault('BAD_REQUEST');
+      return json(await rpc(env, 'agro_cash', { p_token: tok, p_day: day }, fetcher));
+    }
     if (path === '/api/report' && req.method === 'GET') {
       const from = url.searchParams.get('from'), to = url.searchParams.get('to');
       if (!isDay(from) || !isDay(to)) throw new Fault('BAD_REQUEST');
@@ -90,7 +95,8 @@ export async function api(req, env, fetcher = fetch) {
     if (path === '/api/cmd' && req.method === 'POST') {
       const b = await readBody(req);
       if (typeof b.cmd !== 'string' || b.cmd.length > 40) throw new Fault('BAD_REQUEST');
-      return json(await rpc(env, 'agro_command', { p_token: tok, p_cmd: b.cmd, p_body: b.body || {} }, fetcher));
+      const fn = b.cmd.startsWith('cash_') ? 'agro_cash_command' : 'agro_command';
+      return json(await rpc(env, fn, { p_token: tok, p_cmd: b.cmd, p_body: b.body || {} }, fetcher));
     }
   } catch (e) {
     if (e.code === 'SIGN_IN_REQUIRED') return json({ error: e.code }, 401, '');
