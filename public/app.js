@@ -337,7 +337,7 @@ async function start() {
     if (!S) { $('view').innerHTML = `<div class="empty"><b>Ulanib bo'lmadi</b>${esc(errText(e))}<p><button class="btn w" data-a="retry">Qayta urinish</button></p></div>`; return; }
     online = e.code !== 'NET';
   }
-  route(); flush();
+  route(); flush(); fixZeroPrices();
 }
 
 /* ---------- narx oynasi ---------- */
@@ -361,9 +361,29 @@ $('sheetBd').addEventListener('click', closeSheet);
 $('shReset').addEventListener('click', () => { if (cart[edSid]) { cart[edSid].price = null; store(K.cart, cart); } closeSheet(); render(); });
 $('shSave').addEventListener('click', () => {
   const v = num($('shInp').value), s = sortById(edSid);
-  if (s && v > 0) { cart[edSid] = cart[edSid] || { kg: '' }; cart[edSid].price = v === Number(s.price) ? null : v; store(K.cart, cart); }
+  const sid = edSid;
+  if (s && v > 0 && isOwner() && !Number(s.price)) {
+    // asosiy narx hali yozilmagan: egasi yozgan narx asosiy narx bo'ladi
+    if (cart[sid]) { cart[sid].price = null; store(K.cart, cart); }
+    closeSheet(); cmd('sort_save', { id: s.id, price: v }, `${s.name}: ${fmt(v)} so'm saqlandi`).then(render).catch(() => {});
+    return;
+  }
+  if (s && v > 0) { cart[sid] = cart[sid] || { kg: '' }; cart[sid].price = v === Number(s.price) ? null : v; store(K.cart, cart); }
   closeSheet(); render();
 });
+// Eski holat: asosiy narx 0 bo'lganda sotuv ekranida yozilgan narxlarni asosiy narx qilib saqlash (faqat egasi)
+async function fixZeroPrices() {
+  if (!isOwner()) return;
+  for (const [sid, c] of Object.entries(cart)) {
+    const s = sortById(sid);
+    if (!s || Number(s.price) || !(Number(c.price) > 0)) continue;
+    try { await api('/api/cmd', { cmd: 'sort_save', body: { id: sid, price: Number(c.price) } }); c.price = null; }
+    catch { return; }
+  }
+  for (const k of Object.keys(cart)) if (!num(cart[k].kg) && cart[k].price == null) delete cart[k];
+  store(K.cart, cart);
+  try { await refresh(); render(); } catch {}
+}
 
 /* ---------- xabar ---------- */
 let toastT = 0;
