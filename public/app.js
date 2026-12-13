@@ -108,27 +108,24 @@ function pill() {
   else p.hidden = true;
 }
 
-/* Sotuv */
+/* Sotuv (D: kassa) */
 function vSotuv() {
   const ps = products();
   if (!ps.length) return isOwner()
     ? `<div class="empty"><b>Mahsulot yo'q</b>Pomidor va Bodring (1–5 sort) bilan boshlang yoki o'zingiz qo'shing.<p><button class="btn p w" data-a="tpl">Pomidor va Bodring qo'shish</button></p><a class="link" href="#narxlar">O'zim qo'shaman</a></div>`
     : `<div class="empty"><b>Mahsulot yo'q</b>Egasi Narxlar bo'limida mahsulot qo'shishi kerak.</div>`;
-  if (!ps.find(p => p.id === curP)) curP = ps[0].id;
-  const tabs = `<div class="tabs" role="group" aria-label="Mahsulot">${ps.map(p => {
-    const n = sortsOf(p.id).filter(s => num(cart[s.id]?.kg) > 0).length;
-    return `<button data-a="tab" data-id="${esc(p.id)}" aria-pressed="${p.id === curP}">${esc(p.name)}${n ? ' · ' + n : ''}</button>`;
-  }).join('')}</div>`;
-  const p = prodById(curP), ss = sortsOf(curP);
-  const rows = ss.length ? ss.map(s => {
-    const c = cart[s.id] || {}, base = Number(s.price) || 0;
-    const price = c.price != null ? c.price : base, ch = c.price != null && c.price !== base;
-    return `<div class="row${num(c.kg) > 0 ? ' on' : ''}"><span class="dot" data-bg="${colorOf(p, s)}"></span>
-      <div class="mid"><div class="nm">${esc(s.name)}</div>
-      <button class="price${ch ? ' ch' : ''}" data-a="price" data-id="${esc(s.id)}" aria-label="${esc(s.name)} narxini o'zgartirish">${ch ? `<s>${fmt(base)}</s> ` : ''}${price ? fmt(price) + " so'm/" + esc(s.unit || 'kg') : 'Narx yozilmagan'}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button></div>
-      <label class="kg"><input data-kg="${esc(s.id)}" value="${esc(c.kg || '')}" inputmode="decimal" placeholder="0" aria-label="${esc(s.name)}, ${esc(s.unit || 'kg')}"><span>${esc(s.unit || 'kg')}</span></label></div>`;
-  }).join('') : `<div class="empty">Sort yo'q.</div>`;
-  return tabs + rows + `<div class="spacer"></div><div class="cart"><div class="in"><div class="t"><div class="l" id="cartL"></div><div class="v" id="cartV"></div></div><button class="sold" data-a="sell" id="sellB">Sotildi</button></div></div>`;
+  const list = ps.map(p => `<p class="sec">${esc(p.name)}</p>` + (sortsOf(p.id).map(s => {
+    const c = cart[s.id], kg = num(c?.kg), base = Number(s.price) || 0;
+    return `<button class="lrow${kg > 0 ? ' on' : ''}" data-a="pick" data-id="${esc(s.id)}"><span class="dot" data-bg="${colorOf(p, s)}"></span>
+      <span class="mid"><b>${esc(s.name)}</b><span class="${base ? '' : 'o'}">${base ? fmt(base) + " so'm/" + esc(s.unit || 'kg') : 'Narx yozilmagan'}</span></span>
+      ${kg > 0 ? `<span class="kgb">${fkg(kg)} ${esc(s.unit || 'kg')}</span>` : '<span class="plus" aria-hidden="true">+</span>'}</button>`;
+  }).join('') || `<p class="muted small">Sort yo'q</p>`)).join('');
+  const L = cartLines();
+  const rec = `<p class="sec">Chek</p>` + (L.length ? L.map(l => `<div class="ln"><button class="m" data-a="pick" data-id="${esc(l.sid)}"><b>${esc(prodById(l.s.pid)?.name || '')} ${esc(l.s.name)}</b>
+      <span>${fkg(l.kg)} ${esc(l.s.unit || 'kg')} × ${l.price !== l.base ? `<s>${fmt(l.base)}</s> <span class="o">${fmt(l.price)}</span>` : fmt(l.price)}</span></button>
+      <b class="s">${fmt(l.sum)}</b><button class="x" data-a="rm" data-id="${esc(l.sid)}" aria-label="Chekdan olib tashlash"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`).join('')
+    : `<p class="muted small">Sortni bosing, kilo yozing va "Qo'shish"ni bosing.</p>`);
+  return list + rec + `<div class="spacer"></div><div class="cart"><div class="in"><div class="t"><div class="l" id="cartL"></div><div class="v" id="cartV"></div></div><button class="sold" data-a="sell" id="sellB">Sotildi</button></div></div>`;
 }
 function cartLines() {
   const out = [];
@@ -144,7 +141,7 @@ function cartBar() {
   if (!$('cartV')) return;
   const L = cartLines(), kg = L.reduce((a, l) => a + l.kg, 0), tot = L.reduce((a, l) => a + l.sum, 0);
   const noPrice = L.some(l => !l.price), chg = L.filter(l => l.price !== l.base).length;
-  $('cartL').textContent = !L.length ? "Kg yozing" : noPrice ? "Narxi yo'q sort bor" : `${fkg(kg)} kg · ${L.length} ta sort${chg ? ` · ${chg} ta narx o'zgargan` : ''}`;
+  $('cartL').textContent = !L.length ? "Chek bo'sh" : noPrice ? "Narxi yo'q sort bor" : `${fkg(kg)} kg · ${L.length} ta sort${chg ? ` · ${chg} ta narx o'zgargan` : ''}`;
   $('cartV').textContent = fmt(tot) + " so'm";
   $('sellB').disabled = !L.length || noPrice;
 }
@@ -340,36 +337,67 @@ async function start() {
   route(); flush(); fixZeroPrices();
 }
 
-/* ---------- narx oynasi ---------- */
-let edSid = null;
+/* ---------- kilo va narx oynasi ---------- */
+let edSid = null, eKg = '', ePr = '', eF = 'kg', eFresh = false;
 function openSheet(sid) {
   const s = sortById(sid); if (!s) return;
   edSid = sid; const p = prodById(s.pid), c = cart[sid] || {};
+  eKg = c.kg ? String(c.kg) : ''; ePr = String(c.price != null ? c.price : (Number(s.price) || ''));
+  eF = 'kg'; eFresh = !!eKg;
   $('shName').textContent = (p?.name || '') + ', ' + s.name;
-  $('shBase').textContent = 'Asosiy narx: ' + fmt(s.price) + " so'm/" + (s.unit || 'kg');
-  $('shUnit').textContent = "so'm/" + (s.unit || 'kg');
-  $('shInp').value = String(c.price != null ? c.price : (Number(s.price) || ''));
-  $('sheet').hidden = false; sheetLine(); $('shInp').focus(); $('shInp').select();
+  $('shBase').textContent = Number(s.price) ? 'Asosiy narx: ' + fmt(s.price) + " so'm/" + (s.unit || 'kg') : (isOwner() ? "Asosiy narx hali yozilmagan. Bu yerda yozgan narxingiz asosiy narx bo'ladi" : 'Asosiy narx yozilmagan');
+  $('shKgU').textContent = 'Kilo' + ((s.unit || 'kg') !== 'kg' ? ' (' + s.unit + ')' : '');
+  $('shSave').textContent = c.kg ? 'Saqlash' : "Qo'shish";
+  $('sheet').hidden = false; sheetPaint();
 }
-function sheetLine() { const kg = num(cart[edSid]?.kg), v = num($('shInp').value); $('shLine').textContent = kg > 0 ? `${fkg(kg)} × ${fmt(v)} = ${fmt(kg * v)} so'm` : ''; }
+function sheetPaint() {
+  const s = sortById(edSid); if (!s) return;
+  const base = Number(s.price) || 0, kg = num(eKg), pr = num(ePr), ch = base && pr !== base;
+  $('shKg').textContent = eKg || '0'; $('shPr').textContent = pr ? fmt(pr) : '0';
+  $('fKg').classList.toggle('on', eF === 'kg'); $('fPr').classList.toggle('on', eF === 'pr'); $('fPr').classList.toggle('ch', !!ch);
+  $('fKg').setAttribute('aria-pressed', eF === 'kg'); $('fPr').setAttribute('aria-pressed', eF === 'pr');
+  $('shLine').textContent = kg && pr ? `${fkg(kg)} × ${fmt(pr)} = ${fmt(kg * pr)} so'm${ch ? " · faqat shu sotuvga" : ''}` : !pr ? 'Narxni yozing' : 'Kilo yozing';
+  $('shSave').disabled = !(kg > 0 && pr > 0) && !(cart[edSid] && !eKg);
+}
 function closeSheet() { $('sheet').hidden = true; edSid = null; }
-$('shSteps').innerHTML = [-1000, -500, 500, 1000].map(d => `<button class="btn" data-step="${d}">${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}</button>`).join('');
-$('shSteps').addEventListener('click', e => { const b = e.target.closest('[data-step]'); if (!b) return; $('shInp').value = String(Math.max(0, num($('shInp').value) + Number(b.dataset.step))); sheetLine(); });
-$('shInp').addEventListener('input', e => { e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 9); sheetLine(); });
-$('shInp').addEventListener('keydown', e => { if (e.key === 'Enter') $('shSave').click(); if (e.key === 'Escape') closeSheet(); });
+function keyIn(k) {
+  let t = eF === 'kg' ? eKg : ePr;
+  if (eFresh && k !== '⌫') t = '';
+  eFresh = false;
+  if (k === '⌫') t = t.slice(0, -1);
+  else if (k === ',') { if (eF === 'kg' && !t.includes(',')) t = (t || '0') + ','; }
+  else if (eF === 'kg' ? (t.split(',')[1] || '').length < 3 && t.replace(',', '').length < 7 : t.length < 9) t = (t === '0' ? '' : t) + k;
+  if (eF === 'kg') eKg = t; else ePr = t;
+  sheetPaint();
+}
+$('shKeys').innerHTML = ['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k => `<button class="key" data-key="${k}" aria-label="${k === '⌫' ? "O'chirish" : k === ',' ? 'vergul' : k}">${k}</button>`).join('');
+$('shKeys').addEventListener('click', e => { const b = e.target.closest('[data-key]'); if (b) keyIn(b.dataset.key); });
+$('fKg').addEventListener('click', () => { eF = 'kg'; eFresh = !!eKg; sheetPaint(); });
+$('fPr').addEventListener('click', () => { eF = 'pr'; eFresh = true; sheetPaint(); });
+addEventListener('keydown', e => {
+  if ($('sheet').hidden) return;
+  if (/^[0-9]$/.test(e.key)) keyIn(e.key);
+  else if (e.key === ',' || e.key === '.') keyIn(',');
+  else if (e.key === 'Backspace') keyIn('⌫');
+  else if (e.key === 'Tab') { e.preventDefault(); (eF === 'kg' ? $('fPr') : $('fKg')).click(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (!$('shSave').disabled) $('shSave').click(); }
+  else if (e.key === 'Escape') closeSheet();
+  else return;
+});
 $('sheetBd').addEventListener('click', closeSheet);
-$('shReset').addEventListener('click', () => { if (cart[edSid]) { cart[edSid].price = null; store(K.cart, cart); } closeSheet(); render(); });
+$('shClose').addEventListener('click', closeSheet);
 $('shSave').addEventListener('click', () => {
-  const v = num($('shInp').value), s = sortById(edSid);
-  const sid = edSid;
-  if (s && v > 0 && isOwner() && !Number(s.price)) {
+  const s = sortById(edSid), sid = edSid; if (!s) return;
+  const kg = num(eKg), pr = num(ePr), base = Number(s.price) || 0;
+  closeSheet();
+  if (!(kg > 0)) { delete cart[sid]; store(K.cart, cart); render(); return; }
+  if (isOwner() && !base && pr > 0) {
     // asosiy narx hali yozilmagan: egasi yozgan narx asosiy narx bo'ladi
-    if (cart[sid]) { cart[sid].price = null; store(K.cart, cart); }
-    closeSheet(); cmd('sort_save', { id: s.id, price: v }, `${s.name}: ${fmt(v)} so'm saqlandi`).then(render).catch(() => {});
+    cart[sid] = { kg: eKg, price: null }; store(K.cart, cart);
+    cmd('sort_save', { id: s.id, price: pr }, `${s.name}: ${fmt(pr)} so'm asosiy narx bo'ldi`).then(render).catch(() => {});
     return;
   }
-  if (s && v > 0) { cart[sid] = cart[sid] || { kg: '' }; cart[sid].price = v === Number(s.price) ? null : v; store(K.cart, cart); }
-  closeSheet(); render();
+  cart[sid] = { kg: eKg, price: pr === base ? null : pr }; store(K.cart, cart); render();
 });
 // Eski holat: asosiy narx 0 bo'lganda sotuv ekranida yozilgan narxlarni asosiy narx qilib saqlash (faqat egasi)
 async function fixZeroPrices() {
@@ -407,8 +435,8 @@ $('view').addEventListener('click', async e => {
   const a = b.dataset.a, id = b.dataset.id;
   if (a === 'retry') start();
   else if (a === 'tpl') cmd('template', {}, 'Qo\'shildi. Endi narxlarni yozing').then(() => { location.hash = '#narxlar'; render(); }).catch(() => {});
-  else if (a === 'tab') { curP = id; render(); }
-  else if (a === 'price') openSheet(id);
+  else if (a === 'pick') openSheet(id);
+  else if (a === 'rm') { delete cart[id]; store(K.cart, cart); render(); }
   else if (a === 'sell') sell();
   else if (a === 'cancel') { if (arm(b, 'c' + id, 'Rostdan bekor qilinsinmi?')) { await cancelSale(id); if (view === 'tarix') loadHistory(); } }
   else if (a === 'dprev') { histDay = addDays(histDay, -1); render(); }

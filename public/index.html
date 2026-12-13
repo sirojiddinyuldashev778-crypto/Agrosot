@@ -25,12 +25,11 @@
 <div class="sheet" id="sheet" hidden>
 <button class="bd" id="sheetBd" aria-label="Yopish"></button>
 <div class="box" role="dialog" aria-modal="true" aria-labelledby="shName">
-<div><div class="t1" id="shName"></div><div class="muted" id="shBase"></div></div>
-<label class="big"><input id="shInp" inputmode="numeric" aria-label="Yangi narx"><span id="shUnit">so'm/kg</span></label>
-<div class="g4" id="shSteps"></div>
-<p class="muted small" id="shLine"></p>
-<p class="muted small">Faqat shu sotuvga yoziladi. Asosiy narx o'zgarmaydi.</p>
-<div class="g2"><button class="btn" id="shReset">Asl narx</button><button class="btn p" id="shSave">Saqlash</button></div>
+<div><div class="t1" id="shName"></div><div class="muted small" id="shBase"></div></div>
+<div class="g2"><button class="fld" id="fKg" type="button"><small id="shKgU">Kilo</small><b id="shKg">0</b></button><button class="fld" id="fPr" type="button"><small>Narx, so'm</small><b id="shPr">0</b></button></div>
+<p class="muted small" id="shLine" aria-live="polite"></p>
+<div class="keys" id="shKeys"></div>
+<div class="g2"><button class="btn" id="shClose" type="button">Yopish</button><button class="btn p" id="shSave" type="button">Qo'shish</button></div>
 </div>
 </div>
 

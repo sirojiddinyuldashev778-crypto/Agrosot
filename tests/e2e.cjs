@@ -16,16 +16,17 @@ const URL = process.env.URL || 'http://localhost:8788';
   const ins = await p.$$('[data-sprice]');
   for (let i = 0; i < ins.length; i++) { await ins[i].fill(String(prices[i])); await ins[i].press('Enter'); await p.waitForTimeout(150); }
   await p.waitForTimeout(500); await shot('e2');
-  await p.click('nav a[data-v=sotuv]'); await p.waitForSelector('[data-kg]');
-  let kgs = await p.$$('[data-kg]'); await kgs[0].fill('120'); await kgs[1].fill('60,5');
-  await p.click('[data-a=price] >> nth=1'); await p.click('[data-step="-1000"]'); await p.click('#shSave');
-  await p.click('[data-a=tab] >> nth=1'); kgs = await p.$$('[data-kg]'); await kgs[0].fill('40');
+  await p.click('nav a[data-v=sotuv]'); await p.waitForSelector('.lrow');
+  const type = async s => { for (const ch of s) await p.click(`[data-key="${ch}"]`); };
+  const line = async (i, kg, price) => { await p.click(`.lrow >> nth=${i}`); await type(kg); if (price) { await p.click('#fPr'); await type(price); } await p.click('#shSave'); };
+  await line(0, '120'); await line(1, '60,5', '10000'); await line(5, '40');
   assert.equal(await p.textContent('#cartV'), "2 645 000 so'm");
+  assert.equal((await p.$$('.ln')).length, 3);
   await shot('e3');
   await p.click('#sellB'); await p.waitForFunction(() => /Saqlandi/.test(document.getElementById('toastT').textContent));
   // internetsiz sotuv
   await ctx.setOffline(true);
-  kgs = await p.$$('[data-kg]'); await kgs[1].fill('10'); await p.click('#sellB');
+  await line(6, '10'); await p.click('#sellB');
   await p.waitForFunction(() => /Internet yo'q/.test(document.getElementById('toastT').textContent));
   assert.match(await p.textContent('#pill'), /1/);
   await p.reload().catch(() => {}); await p.waitForTimeout(800);   // offline qayta ochish (service worker)
@@ -45,7 +46,7 @@ const URL = process.env.URL || 'http://localhost:8788';
   await p.click('[data-a=logout]'); await p.waitForSelector('#authF');
   await p.fill('#aP', '911112233'); await p.fill('#aW', 'xato12'); await p.click('#aB');
   await p.waitForFunction(() => /noto'g'ri/.test(document.getElementById('aE').textContent));
-  await p.fill('#aW', 'sotuv12'); await p.click('#aB'); await p.waitForSelector('[data-kg]');
+  await p.fill('#aW', 'sotuv12'); await p.click('#aB'); await p.waitForSelector('.lrow');
   assert.equal((await p.$$('nav a')).length, 3, 'sotuvchida Sotuv, Tarix, Sozlamalar');
   await p.goto(URL + '/#hisobot'); await p.waitForTimeout(500); assert.equal(await p.textContent('#ttl'), 'Sotuv');
   await shot('e8');
