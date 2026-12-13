@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const URL = process.env.URL || 'http://localhost:8788';
 (async () => {
   const b = await chromium.launch();
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
   const shot = n => p.screenshot({ path: `/tmp/t/${n}.png`, fullPage: true });
@@ -40,13 +40,13 @@ const URL = process.env.URL || 'http://localhost:8788';
   assert.match(await p.textContent('#rep .total .v'), /2 715 000/);
   await shot('e6');
   // sotuvchi
-  await p.click('#gear'); await p.fill('#uN', 'Ali'); await p.fill('#uP', '91 111 22 33'); await p.fill('#uW', 'sotuv12');
+  await p.click('nav a[data-v=sozlama]'); await p.click('details:has(#uF) summary'); await p.fill('#uN', 'Ali'); await p.fill('#uP', '91 111 22 33'); await p.fill('#uW', 'sotuv12');
   await p.click('#uF button'); await p.waitForSelector('[data-a=uoff]'); await shot('e7');
   await p.click('[data-a=logout]'); await p.waitForSelector('#authF');
   await p.fill('#aP', '911112233'); await p.fill('#aW', 'xato12'); await p.click('#aB');
   await p.waitForFunction(() => /noto'g'ri/.test(document.getElementById('aE').textContent));
   await p.fill('#aW', 'sotuv12'); await p.click('#aB'); await p.waitForSelector('[data-kg]');
-  assert.equal((await p.$$('nav a')).length, 2, 'sotuvchida faqat Sotuv va Tarix');
+  assert.equal((await p.$$('nav a')).length, 3, 'sotuvchida Sotuv, Tarix, Sozlamalar');
   await p.goto(URL + '/#hisobot'); await p.waitForTimeout(500); assert.equal(await p.textContent('#ttl'), 'Sotuv');
   await shot('e8');
   console.log('errors:', errs); assert.deepEqual(errs, []);

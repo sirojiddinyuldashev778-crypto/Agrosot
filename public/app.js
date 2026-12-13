@@ -71,14 +71,15 @@ const NAV_ALL = [
   ['sotuv', 'Sotuv', '<path d="M3 4h2l2.4 11h11l2-8H6.3"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/>'],
   ['narxlar', 'Narxlar', '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="8" cy="8" r="1.6"/>', true],
   ['tarix', 'Tarix', '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'],
-  ['hisobot', 'Hisobot', '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>', true]
+  ['hisobot', 'Hisobot', '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>', true],
+  ['sozlama', 'Sozlamalar', '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>']
 ];
 const TITLES = { sotuv: 'Sotuv', narxlar: 'Narxlar', tarix: 'Tarix', hisobot: 'Hisobot', sozlama: 'Sozlamalar' };
 
 function renderNav() {
   const items = NAV_ALL.filter(n => !n[3] || isOwner());
   $('navIn').innerHTML = items.map(([k, l, ic]) => `<a href="#${k}" data-v="${k}"${k === view ? ' aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg>${l}</a>`).join('');
-  $('nav').hidden = false; $('gear').hidden = false;
+  $('nav').hidden = false;
 }
 
 function paint(html) {
@@ -293,21 +294,24 @@ let lastReport = '';
 /* Sozlamalar */
 function vSettings() {
   const users = isOwner() ? (S.users || []) : [];
-  return `<p class="sec">Hisob</p><div class="list"><div class="li"><div class="mid"><b>${esc(S.me.name)}</b><span>+${esc(S.me.phone)} · ${S.me.role === 'owner' ? 'Egasi' : 'Sotuvchi'}</span></div></div></div>
-  <p class="sec">Parolni o'zgartirish</p><form id="pwF"><label class="field"><span>Hozirgi parol</span><input class="inp" type="password" id="pwC" autocomplete="current-password" required></label>
-  <label class="field"><span>Yangi parol (kamida 6 belgi)</span><input class="inp" type="password" id="pwN" autocomplete="new-password" minlength="6" required></label><button class="btn w">Saqlash</button></form>
-  ${isOwner() ? `<p class="sec">Sotuvchilar</p><div class="list">${users.filter(u => u.role !== 'owner').map(u => `<div class="li"><div class="mid"><b>${esc(u.name)}</b><span>+${esc(u.phone)}${u.active ? '' : ' · o\'chirilgan'}</span></div>
-    <button class="link${u.active ? ' d' : ''}" data-a="${u.active ? 'uoff' : 'uon'}" data-id="${esc(u.id)}">${u.active ? "O'chirish" : 'Yoqish'}</button></div>`).join('') || '<p class="muted small">Hali sotuvchi yo\'q. Sotuvchi faqat sotuv yozadi va o\'z sotuvlarini ko\'radi.</p>'}</div>
-    <form id="uF" class="mt"><label class="field"><span>Ismi</span><input class="inp" id="uN" maxlength="60" required></label>
+  const sellers = users.filter(u => u.role !== 'owner');
+  return `<div class="card"><b>${esc(S.me.name)}</b><span class="muted">+${esc(S.me.phone)} · ${S.me.role === 'owner' ? 'Egasi' : 'Sotuvchi'}</span></div>
+  ${isOwner() ? `<p class="sec">Sotuvchilar</p><div class="list">${sellers.map(u => `<div class="li"><div class="mid"><b>${esc(u.name)}</b><span>+${esc(u.phone)}${u.active ? '' : " · o'chirilgan"}</span></div>
+    <button class="link${u.active ? ' d' : ''}" data-a="${u.active ? 'uoff' : 'uon'}" data-id="${esc(u.id)}">${u.active ? "O'chirish" : 'Yoqish'}</button></div>`).join('') || `<p class="muted small">Hali sotuvchi yo'q.</p>`}</div>
+    <details class="fold"><summary>Sotuvchi qo'shish</summary><form id="uF" class="fb"><label class="field"><span>Ismi</span><input class="inp" id="uN" maxlength="60" required></label>
     <label class="field"><span>Telefon raqami</span><input class="inp" id="uP" inputmode="tel" placeholder="90 123 45 67" required></label>
-    <label class="field"><span>Parol (kamida 6 belgi)</span><input class="inp" id="uW" minlength="6" required></label><button class="btn w">Sotuvchi qo'shish</button></form>` : ''}
-  <p class="sec">Telefonga o'rnatish</p><p class="muted small">Android (Chrome): menyu ⋮ → "Ilovani o'rnatish". iPhone (Safari): Ulashish → "Bosh ekranga qo'shish". Shunda AgroSot oddiy ilova kabi ochiladi.</p>
+    <label class="field"><span>Parol (kamida 6 belgi)</span><input class="inp" id="uW" minlength="6" required></label><button class="btn p w">Qo'shish</button>
+    <p class="muted small mt">Sotuvchi faqat sotuv yozadi va o'z sotuvlarini ko'radi.</p></form></details>` : ''}
+  <p class="sec">Boshqa</p>
+  <details class="fold"><summary>Parolni o'zgartirish</summary><form id="pwF" class="fb"><label class="field"><span>Hozirgi parol</span><input class="inp" type="password" id="pwC" autocomplete="current-password" required></label>
+  <label class="field"><span>Yangi parol (kamida 6 belgi)</span><input class="inp" type="password" id="pwN" autocomplete="new-password" minlength="6" required></label><button class="btn p w">Saqlash</button></form></details>
+  <details class="fold"><summary>Telefonga o'rnatish</summary><div class="fb muted small">iPhone (Safari): pastdagi Ulashish tugmasi → "Bosh ekranga qo'shish". Android (Chrome): menyu ⋮ → "Ilovani o'rnatish". Shunda AgroSot oddiy ilova kabi ochiladi.</div></details>
   <p class="mt"><button class="btn w d" data-a="logout">Chiqish</button></p>`;
 }
 
 /* Kirish */
 function authScreen(setup) {
-  $('nav').hidden = true; $('gear').hidden = true; $('pill').hidden = true;
+  $('nav').hidden = true; $('pill').hidden = true;
   $('ttl').textContent = 'AgroSot'; $('sub').textContent = setup ? 'Birinchi sozlash' : 'Kirish';
   $('view').innerHTML = `<form class="auth" id="authF">
     ${setup ? `<p class="muted">Siz egasi sifatida ro'yxatdan o'tasiz. Keyin sotuvchilarni qo'shasiz.</p><label class="field"><span>Ismingiz</span><input class="inp" id="aN" autocomplete="name" maxlength="60" required></label>` : ''}
@@ -378,7 +382,6 @@ function arm(btn, key, label) {
   setTimeout(() => { armed[key] = false; if (btn.isConnected) { btn.classList.remove('sure'); btn.innerHTML = old; } }, 3000);
   return false;
 }
-$('gear').addEventListener('click', () => { location.hash = '#sozlama'; });
 $('view').addEventListener('click', async e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, id = b.dataset.id;
