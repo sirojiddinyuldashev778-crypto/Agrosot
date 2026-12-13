@@ -40,7 +40,7 @@ async function api(path, body) {
   } catch { throw new ApiError('NET', 0); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && path !== '/api/login') { onSignedOut(); }
+    if (res.status === 401 && data.error === 'SIGN_IN_REQUIRED') { onSignedOut(); }
     throw new ApiError(data.error || 'SERVICE_UNAVAILABLE', res.status);
   }
   return data;
@@ -434,6 +434,7 @@ function authScreen(setup) {
     ${setup ? `<label class="field"><span>Parolni takrorlang</span><input class="inp" type="password" id="aW2" autocomplete="new-password" required></label>` : ''}
     <p class="err" id="aE"></p><button class="btn p w" id="aB">${setup ? 'Boshlash' : 'Kirish'}</button></form>`;
   $('authF').dataset.setup = setup ? '1' : '';
+  if (!setup) { const ph = load('agrosot.phone.v1', ''); if (ph) { $('aP').value = ph; } }
 }
 function onSignedOut() { S = null; localStorage.removeItem(K.state); start(); }
 
@@ -599,6 +600,7 @@ $('view').addEventListener('submit', async e => {
     const ab = $('aB'); ab.disabled = true;
     try {
       await api(setup ? '/api/setup' : '/api/login', { phone: $('aP').value, password: $('aW').value, name: setup ? $('aN').value : undefined });
+      store('agrosot.phone.v1', $('aP').value.trim());
       await refresh(); location.hash = '#sotuv'; route(); flush();
     } catch (x) { err.textContent = errText(x); }
     ab.disabled = false;

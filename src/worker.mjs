@@ -1,7 +1,7 @@
 // AgroSot server (Cloudflare Worker): ilova fayllarini beradi va /api/ so'rovlarini
 // bazadagi agro_* funksiyalariga uzatadi. Kirish tokeni faqat HttpOnly cookie'da turadi.
 const COOKIE = '__Host-agrosot';
-const MAX_AGE = 60 * 24 * 3600;
+const MAX_AGE = 365 * 24 * 3600;   // 1 yil; har kirishda yangilanadi
 
 class Fault extends Error { constructor(code, status = 400) { super(code); this.code = code; this.status = status; } }
 
@@ -16,8 +16,8 @@ function getCookie(req) {
   return /^[0-9a-f]{64}$/.test(v) ? v : '';
 }
 const setCookie = tok => tok
-  ? `${COOKIE}=${tok}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${MAX_AGE}`
-  : `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
+  ? `${COOKIE}=${tok}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}`
+  : `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`;
 
 function json(data, status = 200, cookie) {
   const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -78,7 +78,7 @@ export async function api(req, env, fetcher = fetch) {
   }
   if (!tok) throw new Fault('SIGN_IN_REQUIRED', 401);
   try {
-    if (path === '/api/state' && req.method === 'GET') return json(await rpc(env, 'agro_state', { p_token: tok }, fetcher));
+    if (path === '/api/state' && req.method === 'GET') return json(await rpc(env, 'agro_state', { p_token: tok }, fetcher), 200, tok);   // cookie muddatini yangilaydi
     if (path === '/api/sales' && req.method === 'GET') {
       const day = url.searchParams.get('day'); if (!isDay(day)) throw new Fault('BAD_REQUEST');
       return json(await rpc(env, 'agro_sales', { p_token: tok, p_day: day }, fetcher));
